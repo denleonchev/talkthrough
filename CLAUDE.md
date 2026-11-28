@@ -16,11 +16,19 @@ it with a link back — don't restate rationale there. When an architectural
 decision changes, update docs/adr/ first, then check whether the Stack
 list (here) or README summary needs a one-line edit to match.
 
+## Stack
+
+Rationale in docs/adr/.
+
+- TypeScript; server NestJS; page React + Vite; tests Vitest, Playwright — [ADR 1](docs/adr/0001-typescript-nestjs-react.md)
+- Deploy: AWS EC2, Docker Compose, Caddy, Terraform; logs pino → stdout → CloudWatch — [ADR 2](docs/adr/0002-deployment-aws.md)
+
 ## Conventions
 
 - Never commit, push, or open a PR unless explicitly told to. Leave finished work
   in the working tree and say it's ready. Branches may be created freely.
-- Commits: feat|fix|refactor|chore|docs(scope): imperative
+- Commits: feat|fix|refactor|chore|docs(scope): imperative. PRs are
+  squash-merged: the PR title and body become the commit on main.
 - Branches: type/short-description
 - Issues: one per slice of the roadmap, titled `Slice N: short description`. Keep every section tight — these are size caps, not
   targets to fill. Body sections, in this order:

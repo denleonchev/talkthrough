@@ -29,6 +29,7 @@ The agent creates a new contact in EspoCRM, from start to finish.
 - After each action, the agent checks the screen before it says the step is done.
 - Fast replies: the agent starts to speak within about 1.5 seconds after the user stops speaking.
 - A log for each session: what the agent heard, what it decided, what it saw on the screen.
+- The page has a collapsible session log panel, closed by default. The log can be downloaded as JSON.
 - A busy message: when all sessions are taken, a new user sees "Busy, please try again later".
 
 ## Out of scope
