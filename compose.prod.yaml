@@ -1,0 +1,35 @@
+# Server-only settings, on top of compose.yaml. COMPOSE_FILE in .env loads both.
+x-service: &service
+  restart: unless-stopped
+
+x-log-options: &log-options
+  awslogs-region: ${AWS_REGION:?}
+  awslogs-group: ${LOG_GROUP:?}
+  mode: non-blocking
+  max-buffer-size: 4m
+
+services:
+  api:
+    <<: *service
+    logging:
+      driver: awslogs
+      options:
+        <<: *log-options
+        awslogs-stream: api
+
+  web:
+    <<: *service
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?}
+    ports:
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+    logging:
+      driver: awslogs
+      options:
+        <<: *log-options
+        awslogs-stream: web
+
+volumes:
+  caddy_data:
