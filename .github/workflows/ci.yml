@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+  images:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: docker compose build
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          docker compose up -d --no-build
+          curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://localhost/api/health | grep -F '"status":"ok"'
+          script=$(curl -fsS http://localhost/ | grep -oE '/assets/[^"]+\.js')
+          curl -fsS -o /dev/null "http://localhost$script"
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs
+
+      # Pushes the exact images that passed the smoke test.
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker compose push
