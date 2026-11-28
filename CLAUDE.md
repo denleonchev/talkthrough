@@ -20,7 +20,9 @@ list (here) or README summary needs a one-line edit to match.
 
 - Never commit, push, or open a PR unless explicitly told to. Leave finished work
   in the working tree and say it's ready. Branches may be created freely.
-- Commits: feat|fix|refactor|chore|docs(scope): imperative
+- Commits: feat|fix|refactor|chore|docs(scope): imperative. Body: what changed
+  and why, wrapped at 72, ending with `Part of #N`. PRs are rebase-merged, so
+  these messages land on main as-is.
 - Branches: type/short-description
 - Issues: one per slice of the roadmap, titled `Slice N: short description`. Keep every section tight — these are size caps, not
   targets to fill. Body sections, in this order:
