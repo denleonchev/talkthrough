@@ -2,3 +2,8 @@ CLAUDE.local.md
 node_modules/
 dist/
 .env
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
