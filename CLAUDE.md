@@ -20,7 +20,7 @@ list (here) or README summary needs a one-line edit to match.
 
 Rationale in docs/adr/.
 
-- TypeScript; server NestJS; page React + Vite; tests Vitest, Playwright — [ADR 1](docs/adr/0001-typescript-nestjs-react.md)
+- TypeScript; server NestJS; page React + Vite; tests Vitest for critical logic, agent utterance eval — [ADR 1](docs/adr/0001-typescript-nestjs-react.md)
 - Deploy: AWS EC2, Docker Compose, Caddy, Terraform; logs pino → stdout → CloudWatch — [ADR 2](docs/adr/0002-deployment-aws.md)
 
 ## Conventions
