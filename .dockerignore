@@ -1,0 +1,10 @@
+# Allowlist: the images are public, so nothing gets in by accident.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!apps
+!Caddyfile
+**/node_modules
+**/dist
+**/.env*

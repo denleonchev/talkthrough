@@ -1,0 +1,16 @@
+services:
+  api:
+    image: ghcr.io/denleonchev/talkthrough/api:${TAG:-local}
+    build:
+      context: .
+      target: api
+
+  web:
+    image: ghcr.io/denleonchev/talkthrough/web:${TAG:-local}
+    build:
+      context: .
+      target: web
+    ports:
+      - "80:80"
+    depends_on:
+      - api
