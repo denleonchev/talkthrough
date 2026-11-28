@@ -16,6 +16,13 @@ it with a link back — don't restate rationale there. When an architectural
 decision changes, update docs/adr/ first, then check whether the Stack
 list (here) or README summary needs a one-line edit to match.
 
+## Stack
+
+Rationale in docs/adr/.
+
+- TypeScript; server NestJS; page React + Vite; tests Vitest, Playwright — [ADR 1](docs/adr/0001-typescript-nestjs-react.md)
+- Deploy: AWS EC2, Docker Compose, Caddy, Terraform; logs pino → stdout → CloudWatch — [ADR 2](docs/adr/0002-deployment-aws.md)
+
 ## Conventions
 
 - Never commit, push, or open a PR unless explicitly told to. Leave finished work
