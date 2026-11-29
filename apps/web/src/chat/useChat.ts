@@ -12,11 +12,11 @@ export function useChat() {
     const handleDisconnect = () => setIsOnline(false);
 
     socket.on(SocketEvent.Session, handleSession);
-    socket.on(SocketEvent.Chat, setChat);
+    socket.on(SocketEvent.ChatUpdated, setChat);
     socket.on('disconnect', handleDisconnect);
     return () => {
       socket.off(SocketEvent.Session, handleSession);
-      socket.off(SocketEvent.Chat, setChat);
+      socket.off(SocketEvent.ChatUpdated, setChat);
       socket.off('disconnect', handleDisconnect);
     };
   }, []);

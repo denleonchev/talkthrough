@@ -46,7 +46,7 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       server.in(sessionId).disconnectSockets(true);
     });
     this.agentService.chatChanged.subscribe(({ sessionId, chat }) => {
-      server.to(sessionId).emit(SocketEvent.Chat, chat);
+      server.to(sessionId).emit(SocketEvent.ChatUpdated, chat);
     });
   }
 
@@ -65,7 +65,7 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
-        socket.emit(SocketEvent.Chat, this.agentService.getChat(sessionId));
+        socket.emit(SocketEvent.ChatUpdated, this.agentService.getChat(sessionId));
         try {
           await this.startScreencast(socket);
         } finally {

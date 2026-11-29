@@ -37,7 +37,7 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
   });
   clients.push(socket);
   const chats: Chat[] = [];
-  socket.on(SocketEvent.Chat, (chat) => chats.push(chat));
+  socket.on(SocketEvent.ChatUpdated, (chat) => chats.push(chat));
   const frames: Jpeg[] = [];
   const confirms: (() => void)[] = [];
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
