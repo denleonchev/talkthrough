@@ -11,6 +11,9 @@ export const SocketEvent = {
 export const FailureCode = {
   Busy: 'busy',
   Replaced: 'replaced',
+  BrowserFailed: 'browser-failed',
+  CrmUnavailable: 'crm-unavailable',
+  LoginFailed: 'login-failed',
 } as const;
 
 export type FailureCode = (typeof FailureCode)[keyof typeof FailureCode];

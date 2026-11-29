@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { FailureCode } from '@talkthrough/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
@@ -11,6 +12,7 @@ describe('ScenarioRunner', () => {
   const close = vi.fn<(sessionId: string) => Promise<void>>();
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   const logIn = vi.fn<(sessionId: string) => Promise<void>>();
+  const onEnded = vi.fn<(event: { sessionId: string; failure?: FailureCode }) => void>();
   let runner: ScenarioRunner;
 
   beforeEach(async () => {
@@ -27,6 +29,8 @@ describe('ScenarioRunner', () => {
       .compile();
     moduleRef.useLogger(false);
     runner = moduleRef.get(ScenarioRunner);
+    onEnded.mockReset();
+    runner.sessionEnded.subscribe(onEnded);
   });
 
   it('takes the slot before the context is created', async () => {
@@ -62,6 +66,7 @@ describe('ScenarioRunner', () => {
     create.mockRejectedValueOnce(new Error('no browser'));
 
     await expect(runner.start('b')).rejects.toThrow('no browser');
+    expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.BrowserFailed }]]);
     expect(await runner.start('c')).toBe(true);
   });
 
@@ -70,6 +75,7 @@ describe('ScenarioRunner', () => {
     openCrm.mockRejectedValueOnce(new Error('no CRM'));
 
     await expect(runner.start('b')).rejects.toThrow('no CRM');
+    expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.CrmUnavailable }]]);
     expect(close).toHaveBeenCalledWith('b');
     expect(await runner.start('c')).toBe(true);
   });
@@ -83,6 +89,7 @@ describe('ScenarioRunner', () => {
     logIn.mockRejectedValueOnce(new Error('no login'));
     await runner.logIn('b');
     expect(close.mock.calls).toEqual([['b']]);
+    expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.LoginFailed }]]);
     expect(await runner.start('c')).toBe(true);
   });
 

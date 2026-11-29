@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { FailureCode } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
@@ -6,7 +7,7 @@ import { SessionsService } from '../sessions/sessions.service';
 
 @Injectable()
 export class ScenarioRunner {
-  readonly sessionEnded = new Subject<string>();
+  readonly sessionEnded = new Subject<{ sessionId: string; failure?: FailureCode }>();
   private readonly logger = new Logger(ScenarioRunner.name);
 
   constructor(
@@ -22,11 +23,13 @@ export class ScenarioRunner {
       this.logger.log({ sessionId, replacedId }, 'Abandoned session replaced');
       await this.closeContext(replacedId);
     }
+    let failure: FailureCode = FailureCode.BrowserFailed;
     try {
       await (this.browserContextManager.get(sessionId) ?? this.browserContextManager.create(sessionId));
+      failure = FailureCode.CrmUnavailable;
       if (this.sessionsService.isActive(sessionId)) await this.crmService.open(sessionId);
     } catch (error) {
-      await this.stop(sessionId);
+      await this.stop(sessionId, failure);
       throw error;
     }
     if (this.sessionsService.isActive(sessionId)) return true;
@@ -38,7 +41,7 @@ export class ScenarioRunner {
     try {
       await this.crmService.logIn(sessionId);
     } catch {
-      await this.stop(sessionId);
+      await this.stop(sessionId, FailureCode.LoginFailed);
     }
   }
 
@@ -55,14 +58,14 @@ export class ScenarioRunner {
     return true;
   }
 
-  async stop(sessionId: string) {
-    await this.closeContext(sessionId);
+  async stop(sessionId: string, failure?: FailureCode) {
+    await this.closeContext(sessionId, failure);
     this.sessionsService.end(sessionId);
   }
 
-  private async closeContext(sessionId: string) {
+  private async closeContext(sessionId: string, failure?: FailureCode) {
     const closing = this.browserContextManager.close(sessionId);
-    this.sessionEnded.next(sessionId);
+    this.sessionEnded.next({ sessionId, failure });
     try {
       await closing;
     } catch (error) {

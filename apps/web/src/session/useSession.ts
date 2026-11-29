@@ -2,7 +2,7 @@ import { type FailureCode, SocketEvent } from '@talkthrough/shared';
 import { useEffect, useState } from 'react';
 import { getSocket, saveSessionId } from './socket';
 
-export type SessionStatus = 'connecting' | 'live' | 'ended' | FailureCode;
+export type SessionStatus = 'connecting' | 'opening' | 'live' | 'ended' | FailureCode;
 
 export function useSession() {
   const [status, setStatus] = useState<SessionStatus>('connecting');
@@ -11,6 +11,7 @@ export function useSession() {
   useEffect(() => {
     const socket = getSocket();
 
+    const handleConnect = () => setStatus('opening');
     const handleSession = (sessionId: string) => {
       saveSessionId(sessionId);
       setLabel(sessionId.slice(0, 4));
@@ -19,9 +20,10 @@ export function useSession() {
     const handleFailed = (code: FailureCode) => setStatus(code);
     const handleDisconnect = () => {
       const next = socket.active ? 'connecting' : 'ended';
-      setStatus((current) => (current === 'connecting' || current === 'live' ? next : current));
+      setStatus((current) => (current === 'opening' || current === 'live' ? next : current));
     };
 
+    socket.on('connect', handleConnect);
     socket.on(SocketEvent.Session, handleSession);
     socket.on(SocketEvent.Frame, handleFrame);
     socket.on(SocketEvent.Failed, handleFailed);
@@ -29,6 +31,7 @@ export function useSession() {
     socket.connect();
 
     return () => {
+      socket.off('connect', handleConnect);
       socket.off(SocketEvent.Session, handleSession);
       socket.off(SocketEvent.Frame, handleFrame);
       socket.off(SocketEvent.Failed, handleFailed);
