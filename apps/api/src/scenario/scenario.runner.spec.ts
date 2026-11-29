@@ -1,13 +1,14 @@
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import { FailureCode } from '@talkthrough/shared';
-import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { BrowserPageLostEvent } from '../browser-context/browser-page-lost.event';
 import { CrmService } from '../crm/crm.service';
 import { CrmLoggedInEvent } from './crm-logged-in.event';
 import { ScenarioModule } from './scenario.module';
 import { ScenarioRunner } from './scenario.runner';
+import { SessionEndedEvent } from './session-ended.event';
 
 describe('ScenarioRunner', () => {
   const get = vi.fn<(sessionId: string) => Promise<void> | null>();
@@ -16,31 +17,34 @@ describe('ScenarioRunner', () => {
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   const logIn = vi.fn<(sessionId: string) => Promise<void>>();
   const onLoggedIn = vi.fn<(event: CrmLoggedInEvent) => void>();
-  const onEnded = vi.fn<(event: { sessionId: string; failure?: FailureCode }) => void>();
-  let pageLost: Subject<string>;
+  const onEnded = vi.fn<(event: SessionEndedEvent) => void>();
+  let moduleRef: TestingModule;
+  let eventEmitter: EventEmitter2;
   let runner: ScenarioRunner;
 
   beforeEach(async () => {
-    pageLost = new Subject();
     get.mockReset().mockReturnValue(null);
     create.mockReset().mockResolvedValue();
     close.mockReset().mockResolvedValue();
     openCrm.mockReset().mockResolvedValue();
     logIn.mockReset().mockResolvedValue();
-    const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), ScenarioModule] })
+    moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), ScenarioModule] })
       .overrideProvider(BrowserContextManager)
-      .useValue({ get, create, close, pageLost })
+      .useValue({ get, create, close })
       .overrideProvider(CrmService)
       .useValue({ open: openCrm, logIn })
       .compile();
     moduleRef.useLogger(false);
     runner = moduleRef.get(ScenarioRunner);
-    runner.onModuleInit();
+    eventEmitter = moduleRef.get(EventEmitter2);
+    await moduleRef.init();
     onEnded.mockReset();
-    runner.sessionEnded.subscribe(onEnded);
+    eventEmitter.on(SessionEndedEvent.eventName, onEnded);
     onLoggedIn.mockReset();
-    moduleRef.get(EventEmitter2).on(CrmLoggedInEvent.eventName, onLoggedIn);
+    eventEmitter.on(CrmLoggedInEvent.eventName, onLoggedIn);
   });
+
+  afterEach(() => moduleRef.close());
 
   it('takes the slot before the context is created', async () => {
     const started = await Promise.all(['a', 'b', 'c'].map((id) => runner.start(id)));
@@ -131,7 +135,7 @@ describe('ScenarioRunner', () => {
     await runner.start('a');
     await runner.start('b');
 
-    pageLost.next('b');
+    eventEmitter.emit(BrowserPageLostEvent.eventName, new BrowserPageLostEvent('b'));
 
     expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.BrowserFailed }]]);
     await vi.waitFor(async () => expect(await runner.start('c')).toBe(true));

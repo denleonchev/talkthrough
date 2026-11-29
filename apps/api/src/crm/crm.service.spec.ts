@@ -1,6 +1,7 @@
 import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
@@ -17,7 +18,7 @@ beforeEach(async () => {
   server = createServer((request, response) => respond(request, response));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   vi.stubEnv('ESPO_URL', `http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
-  moduleRef = await Test.createTestingModule({ imports: [CrmModule] }).compile();
+  moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), CrmModule] }).compile();
   moduleRef.useLogger(false);
   await moduleRef.init();
   manager = moduleRef.get(BrowserContextManager);

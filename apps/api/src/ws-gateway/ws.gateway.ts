@@ -6,7 +6,6 @@ import {
   MessageBody,
   type OnGatewayConnection,
   type OnGatewayDisconnect,
-  type OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -22,6 +21,7 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AgentService } from '../agent/agent.service';
 import { ChatUpdatedEvent } from '../agent/chat-updated.event';
 import { ScenarioRunner } from '../scenario/scenario.runner';
+import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { ScreencastService } from '../screencast/screencast.service';
 
 const FRAME_CONFIRM_TIMEOUT_MS = 5_000;
@@ -34,7 +34,7 @@ type SessionSocket = Socket<
 >;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
-export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   private readonly server!: Server<ClientToServerEvents, ServerToClientEvents>;
   private readonly logger = new Logger(WsGateway.name);
@@ -45,11 +45,10 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
     private readonly agentService: AgentService,
   ) {}
 
-  afterInit(server: Server<ClientToServerEvents, ServerToClientEvents>) {
-    this.scenarioRunner.sessionEnded.subscribe(({ sessionId, failure }) => {
-      if (failure) server.to(sessionId).emit(SocketEvent.Failed, failure);
-      server.in(sessionId).disconnectSockets(true);
-    });
+  @OnEvent(SessionEndedEvent.eventName)
+  sendFailureAndDisconnect({ sessionId, failure }: SessionEndedEvent) {
+    if (failure) this.server.to(sessionId).emit(SocketEvent.Failed, failure);
+    this.server.in(sessionId).disconnectSockets(true);
   }
 
   @OnEvent(ChatUpdatedEvent.eventName)

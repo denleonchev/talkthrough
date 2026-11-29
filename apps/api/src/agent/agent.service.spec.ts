@@ -1,27 +1,19 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
-import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
-import type { ScenarioRunner } from '../scenario/scenario.runner';
+import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { AgentService } from './agent.service';
 import { ChatUpdatedEvent } from './chat-updated.event';
 import { ConversationRepository } from './conversation.repository';
 
 describe('AgentService', () => {
   let eventEmitter: EventEmitter2;
-  let sessionEnded: Subject<{ sessionId: string }>;
   let agent: AgentService;
 
   beforeEach(() => {
     eventEmitter = new EventEmitter2();
-    sessionEnded = new Subject();
-    agent = new AgentService(
-      { sessionEnded } as unknown as ScenarioRunner,
-      new ConversationRepository(),
-      eventEmitter,
-    );
-    agent.onModuleInit();
+    agent = new AgentService(new ConversationRepository(), eventEmitter);
     agent.createChat(new CrmLoggedInEvent('a'));
     agent.createChat(new CrmLoggedInEvent('b'));
   });
@@ -79,7 +71,7 @@ describe('AgentService', () => {
     agent.receiveMessage('a', 'Hello');
     eventEmitter.on(ChatUpdatedEvent.eventName, onUpdated);
 
-    sessionEnded.next({ sessionId: 'a' });
+    agent.deleteChat(new SessionEndedEvent('a'));
     await new Promise((resolve) => setTimeout(resolve, 700));
 
     expect(agent.getChat('a')).toBeNull();
