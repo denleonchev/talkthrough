@@ -22,6 +22,8 @@ Rationale in docs/adr/.
 
 - TypeScript; server NestJS; page React + Vite; tests Vitest for critical logic, agent utterance eval — [ADR 1](docs/adr/0001-typescript-nestjs-react.md)
 - Deploy: AWS EC2, Docker Compose, Caddy, Terraform, GitHub Actions; logs pino → stdout → CloudWatch — [ADR 2](docs/adr/0002-deployment-aws.md)
+- Playwright + Chromium driving an external EspoCRM; live view via CDP screencast — [ADR 3](docs/adr/0003-playwright-espocrm.md)
+- Sessions: socket.io, in memory, capped — [ADR 4](docs/adr/0004-sessions.md)
 
 ## Conventions
 
