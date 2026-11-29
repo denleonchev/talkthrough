@@ -10,7 +10,7 @@ import {
 } from '@talkthrough/shared';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { SessionsModule } from './sessions.module';
+import { WsGatewayModule } from './ws-gateway.module';
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -30,7 +30,7 @@ const connect = () => {
 
 beforeEach(async () => {
   clients = [];
-  const moduleRef = await Test.createTestingModule({ imports: [SessionsModule] }).compile();
+  const moduleRef = await Test.createTestingModule({ imports: [WsGatewayModule] }).compile();
   app = moduleRef.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
 });
