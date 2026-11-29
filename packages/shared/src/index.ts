@@ -1,5 +1,7 @@
 export const SOCKET_PATH = '/api/socket.io';
 
+export const SCREEN_SIZE = { width: 960, height: 600 };
+
 export const SocketEvent = {
   Ready: 'ready',
   Failed: 'failed',

@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { SCREEN_SIZE } from '@talkthrough/shared';
 import { type Browser, chromium } from 'playwright';
 
 @Injectable()
@@ -23,6 +24,11 @@ export class BrowserService implements OnModuleInit, OnApplicationShutdown {
   async onApplicationShutdown() {
     this.closing = true;
     await this.browser?.close();
+  }
+
+  newContext() {
+    if (!this.browser) throw new Error('Chromium is not running');
+    return this.browser.newContext({ viewport: SCREEN_SIZE });
   }
 
   isRunning() {
