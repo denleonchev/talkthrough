@@ -1,6 +1,6 @@
-import { FailureCode, type Jpeg, SocketEvent } from '@talkthrough/shared';
+import { type FailureCode, type Jpeg, SocketEvent } from '@talkthrough/shared';
 import { useEffect, useState } from 'react';
-import { getSocket } from './socket';
+import { getSocket, saveSessionId } from './socket';
 
 export type SessionStatus = 'connecting' | 'live' | 'ended' | FailureCode;
 
@@ -12,7 +12,10 @@ export function useSession() {
   useEffect(() => {
     const socket = getSocket();
 
-    const handleSession = (sessionId: string) => setLabel(sessionId.slice(0, 4));
+    const handleSession = (sessionId: string) => {
+      saveSessionId(sessionId);
+      setLabel(sessionId.slice(0, 4));
+    };
     const handleFrame = (jpeg: Jpeg) => {
       setFrame(new Blob([jpeg], { type: 'image/jpeg' }));
       setStatus('live');
@@ -20,7 +23,7 @@ export function useSession() {
     const handleFailed = (code: FailureCode) => setStatus(code);
     const handleDisconnect = () => {
       const next = socket.active ? 'connecting' : 'ended';
-      setStatus((current) => (current === FailureCode.Busy ? current : next));
+      setStatus((current) => (current === 'connecting' || current === 'live' ? next : current));
     };
 
     socket.on(SocketEvent.Session, handleSession);

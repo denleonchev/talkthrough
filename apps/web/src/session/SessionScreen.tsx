@@ -6,6 +6,7 @@ import './SessionScreen.css';
 const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
   connecting: 'Connecting…',
   [FailureCode.Busy]: 'Busy, please try again later',
+  [FailureCode.Replaced]: 'This session is open in another tab.',
   ended: 'The session has ended. Please reload the page.',
 };
 
