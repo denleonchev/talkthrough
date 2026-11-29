@@ -1,9 +1,11 @@
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { FailureCode } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
 import { SessionsService } from '../sessions/sessions.service';
+import { CrmLoggedInEvent } from './crm-logged-in.event';
 
 @Injectable()
 export class ScenarioRunner implements OnModuleInit {
@@ -14,6 +16,7 @@ export class ScenarioRunner implements OnModuleInit {
     private readonly sessionsService: SessionsService,
     private readonly browserContextManager: BrowserContextManager,
     private readonly crmService: CrmService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   onModuleInit() {
@@ -48,7 +51,10 @@ export class ScenarioRunner implements OnModuleInit {
       await this.crmService.logIn(sessionId);
     } catch {
       await this.stop(sessionId, FailureCode.LoginFailed);
+      return;
     }
+    if (!this.browserContextManager.get(sessionId)) return;
+    this.eventEmitter.emit(CrmLoggedInEvent.eventName, new CrmLoggedInEvent(sessionId));
   }
 
   leave(sessionId: string) {
