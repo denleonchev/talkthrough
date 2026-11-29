@@ -4,6 +4,9 @@ services:
     build:
       context: .
       target: api
+    init: true
+    security_opt:
+      - seccomp=./deploy/seccomp-chromium.json
 
   web:
     image: ghcr.io/denleonchev/talkthrough/web:${TAG:-local}
