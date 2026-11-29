@@ -1,18 +1,19 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { type Session, SessionsRepository } from './sessions.repository';
 
-const MAX_SESSIONS = 2;
+const DEFAULT_MAX_SESSIONS = 2;
 const REPLACE_DISCONNECTED_TIMEOUT_MS = 30_000;
 const REPLACE_IDLE_TIMEOUT_MS = 2 * 60_000;
 
 @Injectable()
 export class SessionsService {
   private readonly logger = new Logger(SessionsService.name);
+  private readonly maxSessions = this.readMaxSessions();
 
   constructor(private readonly sessionsRepository: SessionsRepository) {}
 
   start(id: string): boolean {
-    if (this.sessionsRepository.count() >= MAX_SESSIONS) return false;
+    if (this.sessionsRepository.count() >= this.maxSessions) return false;
     this.add(id);
     return true;
   }
@@ -47,12 +48,19 @@ export class SessionsService {
 
   end(id: string) {
     if (!this.sessionsRepository.remove(id)) return;
-    this.logger.log(`Session ${id} ended, ${this.sessionsRepository.count()}/${MAX_SESSIONS} in use`);
+    this.logger.log(`Session ${id} ended, ${this.sessionsRepository.count()}/${this.maxSessions} in use`);
+  }
+
+  private readMaxSessions(): number {
+    const value = process.env.MAX_SESSIONS;
+    if (!value) return DEFAULT_MAX_SESSIONS;
+    if (!/^[1-9]\d*$/.test(value)) throw new Error(`MAX_SESSIONS must be a whole number above 0, got "${value}"`);
+    return Number(value);
   }
 
   private add(id: string) {
     this.sessionsRepository.add({ id, lastActivityAt: Date.now(), disconnectedAt: null });
-    this.logger.log(`Session ${id} started, ${this.sessionsRepository.count()}/${MAX_SESSIONS} in use`);
+    this.logger.log(`Session ${id} started, ${this.sessionsRepository.count()}/${this.maxSessions} in use`);
   }
 
   private findAbandoned(): Session | undefined {

@@ -68,3 +68,29 @@ describe('SessionsService', () => {
     expect(service.replaceAbandoned('new')).toBeNull();
   });
 });
+
+describe('MAX_SESSIONS', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    [undefined, 2],
+    ['', 2],
+    ['1', 1],
+    ['3', 3],
+  ])('%j allows %i sessions', (value, limit) => {
+    vi.stubEnv('MAX_SESSIONS', value);
+    const service = new SessionsService(new SessionsRepository());
+
+    const started = Array.from({ length: limit + 1 }, (_, index) => service.start(String(index)));
+
+    expect(started).toEqual([...Array(limit).fill(true), false]);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '2 sessions'])('refuses %j', (value) => {
+    vi.stubEnv('MAX_SESSIONS', value);
+
+    expect(() => new SessionsService(new SessionsRepository())).toThrow('MAX_SESSIONS must be a whole number above 0');
+  });
+});
