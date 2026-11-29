@@ -25,6 +25,10 @@ export class SessionsService {
     return abandoned.id;
   }
 
+  getAll(): Session[] {
+    return this.sessionsRepository.getAll();
+  }
+
   isActive(id: string): boolean {
     return this.sessionsRepository.get(id) !== undefined;
   }
