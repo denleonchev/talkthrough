@@ -1,7 +1,8 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { type Chat, MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
+import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ChatUpdatedEvent } from './chat-updated.event';
 import { ConversationRepository } from './conversation.repository';
@@ -20,18 +21,24 @@ export class AgentService implements OnModuleInit {
     this.scenarioRunner.sessionEnded.subscribe(({ sessionId }) => this.conversationRepository.remove(sessionId));
   }
 
-  getChat(sessionId: string): Chat {
-    return this.conversationRepository.get(sessionId) ?? { messages: [], isReplying: false };
+  @OnEvent(CrmLoggedInEvent.eventName)
+  createChat({ sessionId }: CrmLoggedInEvent) {
+    const chat: Chat = { messages: [], isReplying: false };
+    this.conversationRepository.add(sessionId, chat);
+    this.eventEmitter.emit(ChatUpdatedEvent.eventName, new ChatUpdatedEvent(sessionId, chat));
+  }
+
+  getChat(sessionId: string): Chat | null {
+    return this.conversationRepository.get(sessionId) ?? null;
   }
 
   receiveMessage(sessionId: string, message: string) {
     const text = message.trim();
     const chat = this.getChat(sessionId);
-    if (!text || text.length > MESSAGE_MAX_LENGTH || chat.isReplying) return;
+    if (!chat || !text || text.length > MESSAGE_MAX_LENGTH || chat.isReplying) return;
 
     chat.messages.push({ author: 'user', text });
     chat.isReplying = true;
-    this.conversationRepository.add(sessionId, chat);
     this.eventEmitter.emit(ChatUpdatedEvent.eventName, new ChatUpdatedEvent(sessionId, chat));
     void this.reply(sessionId, chat, text);
   }

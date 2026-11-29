@@ -1,9 +1,11 @@
+import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { FailureCode } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
+import { CrmLoggedInEvent } from './crm-logged-in.event';
 import { ScenarioModule } from './scenario.module';
 import { ScenarioRunner } from './scenario.runner';
 
@@ -13,6 +15,7 @@ describe('ScenarioRunner', () => {
   const close = vi.fn<(sessionId: string) => Promise<void>>();
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   const logIn = vi.fn<(sessionId: string) => Promise<void>>();
+  const onLoggedIn = vi.fn<(event: CrmLoggedInEvent) => void>();
   const onEnded = vi.fn<(event: { sessionId: string; failure?: FailureCode }) => void>();
   let pageLost: Subject<string>;
   let runner: ScenarioRunner;
@@ -24,7 +27,7 @@ describe('ScenarioRunner', () => {
     close.mockReset().mockResolvedValue();
     openCrm.mockReset().mockResolvedValue();
     logIn.mockReset().mockResolvedValue();
-    const moduleRef = await Test.createTestingModule({ imports: [ScenarioModule] })
+    const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), ScenarioModule] })
       .overrideProvider(BrowserContextManager)
       .useValue({ get, create, close, pageLost })
       .overrideProvider(CrmService)
@@ -35,6 +38,8 @@ describe('ScenarioRunner', () => {
     runner.onModuleInit();
     onEnded.mockReset();
     runner.sessionEnded.subscribe(onEnded);
+    onLoggedIn.mockReset();
+    moduleRef.get(EventEmitter2).on(CrmLoggedInEvent.eventName, onLoggedIn);
   });
 
   it('takes the slot before the context is created', async () => {
@@ -95,6 +100,31 @@ describe('ScenarioRunner', () => {
     expect(close.mock.calls).toEqual([['b']]);
     expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.LoginFailed }]]);
     expect(await runner.start('c')).toBe(true);
+  });
+
+  it('reports the CRM login only after it finishes', async () => {
+    get.mockReturnValue(Promise.resolve());
+    let finishLogin!: () => void;
+    logIn.mockReturnValueOnce(new Promise((resolve) => (finishLogin = resolve)));
+    await runner.start('a');
+
+    const loggedIn = runner.logIn('a');
+    expect(onLoggedIn).not.toHaveBeenCalled();
+    finishLogin();
+    await loggedIn;
+    expect(onLoggedIn.mock.calls).toEqual([[{ sessionId: 'a' }]]);
+
+    logIn.mockRejectedValueOnce(new Error('no login'));
+    await runner.logIn('b');
+    expect(onLoggedIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report the CRM login if the session closed during it', async () => {
+    get.mockReturnValue(null);
+
+    await runner.logIn('a');
+
+    expect(onLoggedIn).not.toHaveBeenCalled();
   });
 
   it('ends only the session that lost its page and frees its slot', async () => {

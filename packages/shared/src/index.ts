@@ -38,7 +38,7 @@ export interface ServerToClientEvents {
   [SocketEvent.Session]: (sessionId: string) => void;
   [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
-  [SocketEvent.ChatUpdated]: (chat: Chat) => void;
+  [SocketEvent.ChatUpdated]: (chat: Chat | null) => void;
 }
 
 export interface ClientToServerEvents {
