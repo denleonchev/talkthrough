@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import {
+  ConnectedSocket,
+  MessageBody,
   type OnGatewayConnection,
   type OnGatewayDisconnect,
   type OnGatewayInit,
+  SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
 import {
@@ -14,6 +17,7 @@ import {
   SocketEvent,
 } from '@talkthrough/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
+import { AgentService } from '../agent/agent.service';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
 
@@ -33,12 +37,16 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
   constructor(
     private readonly scenarioRunner: ScenarioRunner,
     private readonly screencastService: ScreencastService,
+    private readonly agentService: AgentService,
   ) {}
 
   afterInit(server: Server<ClientToServerEvents, ServerToClientEvents>) {
     this.scenarioRunner.sessionEnded.subscribe(({ sessionId, failure }) => {
       if (failure) server.to(sessionId).emit(SocketEvent.Failed, failure);
       server.in(sessionId).disconnectSockets(true);
+    });
+    this.agentService.chatChanged.subscribe(({ sessionId, chat }) => {
+      server.to(sessionId).emit(SocketEvent.Chat, chat);
     });
   }
 
@@ -57,6 +65,7 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
+        socket.emit(SocketEvent.Chat, this.agentService.getChat(sessionId));
         try {
           await this.startScreencast(socket);
         } finally {
@@ -70,6 +79,12 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       this.logger.error({ sessionId, err: error }, 'Session failed to start');
     }
     socket.disconnect(true);
+  }
+
+  @SubscribeMessage(SocketEvent.Message)
+  handleMessage(@ConnectedSocket() socket: SessionSocket, @MessageBody() text: unknown) {
+    const { sessionId, online } = socket.data;
+    if (online && typeof text === 'string') this.agentService.receiveMessage(sessionId, text);
   }
 
   async handleDisconnect(socket: SessionSocket) {

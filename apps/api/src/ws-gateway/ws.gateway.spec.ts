@@ -2,6 +2,7 @@ import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import {
+  type Chat,
   type ClientToServerEvents,
   FailureCode,
   type Jpeg,
@@ -10,7 +11,8 @@ import {
   SOCKET_PATH,
 } from '@talkthrough/shared';
 import { io, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, expect, it, type MockInstance, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { AgentService } from '../agent/agent.service';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
 import { ScenarioRunner } from '../scenario/scenario.runner';
@@ -34,6 +36,8 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
     auth: { sessionId: previousId },
   });
   clients.push(socket);
+  const chats: Chat[] = [];
+  socket.on(SocketEvent.Chat, (chat) => chats.push(chat));
   const frames: Jpeg[] = [];
   const confirms: (() => void)[] = [];
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
@@ -46,7 +50,7 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
     socket.on(SocketEvent.Failed, resolve);
   });
   const sessionId = new Promise<string>((resolve) => socket.on(SocketEvent.Session, resolve));
-  return { socket, result, sessionId, frames, confirms };
+  return { socket, result, sessionId, frames, confirms, chats };
 };
 
 beforeEach(async () => {
@@ -285,4 +289,71 @@ it('stops the screencast if the user leaves while it is starting', async () => {
   await vi.waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
   finishStart();
   await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+});
+
+describe('chat', () => {
+  const empty: Chat = { messages: [], isReplying: false };
+  const hello: Chat = { messages: [{ author: 'user', text: 'Hello' }], isReplying: true };
+  const replied: Chat = { messages: [...hello.messages, { author: 'agent', text: 'You said: Hello' }], isReplying: false };
+
+  it('sends every change only to the page of the session', async () => {
+    const first = connect();
+    const second = connect();
+    await Promise.all([first.sessionId, second.sessionId]);
+
+    first.socket.emit(SocketEvent.Message, 'Hello');
+
+    await vi.waitFor(() => expect(first.chats).toEqual([empty, hello, replied]), { timeout: 2_000 });
+    expect(second.chats).toEqual([empty]);
+  });
+
+  it('keeps the chat for the page that returns, even if the reply came while the user was away', async () => {
+    const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
+    const first = connect();
+    const sessionId = await first.sessionId;
+    first.socket.emit(SocketEvent.Message, 'Hello');
+    await vi.waitFor(() => expect(first.chats).toContainEqual(hello));
+    first.socket.disconnect();
+    await vi.waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(app.get(AgentService).getChat(sessionId)).toEqual(replied), { timeout: 2_000 });
+
+    const returned = connect(sessionId);
+
+    await vi.waitFor(() => expect(returned.chats).toEqual([replied]));
+  });
+
+  it('deletes the chat when the session ends', async () => {
+    const { socket, sessionId, chats } = connect();
+    const id = await sessionId;
+    socket.emit(SocketEvent.Message, 'Hello');
+    await vi.waitFor(() => expect(chats).toContainEqual(hello));
+
+    await app.get(ScenarioRunner).stop(id);
+
+    expect(app.get(AgentService).getChat(id)).toEqual(empty);
+  });
+
+  it.each([undefined, null, 42, { text: 'Hello' }, ['Hello']])('refuses anything but a text (%#)', async (message) => {
+    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
+    const { socket, sessionId } = connect();
+    const id = await sessionId;
+
+    socket.emit(SocketEvent.Message, message as never);
+    socket.emit(SocketEvent.Message, 'Hello');
+
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(id, 'Hello'));
+    expect(receive).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a message before the session has started', async () => {
+    vi.spyOn(app.get(ScenarioRunner), 'start').mockReturnValueOnce(new Promise(() => undefined));
+    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
+    const { socket } = connect();
+
+    socket.emit(SocketEvent.Message, 'Hello');
+
+    await vi.waitFor(() => expect(socket.connected).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(receive).not.toHaveBeenCalled();
+  });
 });
