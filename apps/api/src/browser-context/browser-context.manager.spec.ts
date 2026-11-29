@@ -1,12 +1,17 @@
 import type { EventEmitter } from 'node:events';
 import { Logger } from '@nestjs/common';
+import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { type Browser, chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from './browser-context.manager';
+import { BrowserPageLostEvent } from './browser-page-lost.event';
 
 const createApp = async () => {
-  const moduleRef = await Test.createTestingModule({ providers: [BrowserContextManager] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [EventEmitterModule.forRoot()],
+    providers: [BrowserContextManager],
+  }).compile();
   return moduleRef.createNestApplication({ logger: false });
 };
 
@@ -49,7 +54,7 @@ describe('BrowserContextManager', () => {
 });
 
 describe('session contexts', () => {
-  const manager = new BrowserContextManager();
+  const manager = new BrowserContextManager(new EventEmitter2());
 
   beforeAll(() => manager.onModuleInit());
   afterAll(() => manager.onApplicationShutdown());
@@ -137,7 +142,7 @@ describe('session contexts', () => {
     const newPage = vi.fn().mockRejectedValue(new Error('no page'));
     const browser = { on: vi.fn(), version: () => '', newContext: async () => ({ newPage, close }) };
     vi.spyOn(chromium, 'launch').mockResolvedValueOnce(browser as unknown as Browser);
-    const failing = new BrowserContextManager();
+    const failing = new BrowserContextManager(new EventEmitter2());
     await failing.onModuleInit();
 
     await expect(failing.create('failed')).rejects.toThrow('no page');
@@ -148,7 +153,7 @@ describe('session contexts', () => {
   it('logs a context that could not be created and starts Chromium for the next one', async () => {
     const logError = vi.spyOn(Logger.prototype, 'error');
     vi.spyOn(chromium, 'launch').mockRejectedValueOnce(new Error('no browser'));
-    const failing = new BrowserContextManager();
+    const failing = new BrowserContextManager(new EventEmitter2());
 
     await expect(failing.create('failed')).rejects.toThrow('no browser');
     expect(failing.get('failed')).toBeNull();
@@ -162,16 +167,18 @@ describe('session contexts', () => {
 
 describe('lost pages', () => {
   let manager: BrowserContextManager;
+  let eventEmitter: EventEmitter2;
   let browser: Browser;
-  const onLost = vi.fn<(sessionId: string) => void>();
+  const onLost = vi.fn<(event: BrowserPageLostEvent) => void>();
 
   beforeEach(async () => {
     const launch = vi.spyOn(chromium, 'launch');
-    manager = new BrowserContextManager();
+    eventEmitter = new EventEmitter2();
+    manager = new BrowserContextManager(eventEmitter);
     await manager.onModuleInit();
     browser = await launch.mock.results.at(-1)!.value;
     onLost.mockReset();
-    manager.pageLost.subscribe(onLost);
+    eventEmitter.on(BrowserPageLostEvent.eventName, onLost);
     await manager.create('a');
     await manager.create('b');
   });
@@ -182,11 +189,13 @@ describe('lost pages', () => {
   });
 
   it('reports every session and starts Chromium again after it stops', async () => {
-    manager.pageLost.subscribe((sessionId) => void manager.close(sessionId).catch(() => undefined));
+    eventEmitter.on(BrowserPageLostEvent.eventName, ({ sessionId }: BrowserPageLostEvent) => {
+      void manager.close(sessionId).catch(() => undefined);
+    });
 
     await browser.close();
 
-    await vi.waitFor(() => expect(onLost.mock.calls.flat().sort()).toEqual(['a', 'b']));
+    await vi.waitFor(() => expect(onLost.mock.calls.map(([{ sessionId }]) => sessionId).sort()).toEqual(['a', 'b']));
     const next = await manager.create('next');
     expect(next.browser()).not.toBe(browser);
     expect(next.pages()).toEqual([await manager.getPage('next')]);
@@ -195,7 +204,7 @@ describe('lost pages', () => {
   it('reports only the session whose page closed', async () => {
     await (await manager.getPage('a'))!.close();
 
-    expect(onLost.mock.calls).toEqual([['a']]);
+    expect(onLost.mock.calls).toEqual([[{ sessionId: 'a' }]]);
     expect(browser.isConnected()).toBe(true);
   });
 
@@ -204,7 +213,7 @@ describe('lost pages', () => {
 
     (page as EventEmitter).emit('crash');
 
-    expect(onLost.mock.calls).toEqual([['a']]);
+    expect(onLost.mock.calls).toEqual([[{ sessionId: 'a' }]]);
   });
 
   it('reports nothing when a session or the app closes normally', async () => {

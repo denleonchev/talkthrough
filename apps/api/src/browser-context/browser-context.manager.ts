@@ -1,7 +1,8 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SCREEN_SIZE } from '@talkthrough/shared';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
-import { Subject } from 'rxjs';
+import { BrowserPageLostEvent } from './browser-page-lost.event';
 
 interface SessionContext {
   context: Promise<BrowserContext>;
@@ -11,11 +12,12 @@ interface SessionContext {
 
 @Injectable()
 export class BrowserContextManager implements OnModuleInit, OnApplicationShutdown {
-  readonly pageLost = new Subject<string>();
   private readonly logger = new Logger(BrowserContextManager.name);
   private browser?: Promise<Browser>;
   private closing = false;
   private readonly sessionContexts = new Map<string, SessionContext>();
+
+  constructor(private readonly eventEmitter: EventEmitter2) {}
 
   async onModuleInit() {
     await this.getBrowser();
@@ -96,7 +98,7 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
       const isCurrent = this.sessionContexts.get(sessionId) === sessionContext;
       if (this.closing || sessionContext.closing || !isCurrent) return;
       this.logger.error({ sessionId }, 'Page closed or crashed unexpectedly');
-      this.pageLost.next(sessionId);
+      this.eventEmitter.emit(BrowserPageLostEvent.eventName, new BrowserPageLostEvent(sessionId));
     };
     page.on('close', handleLost);
     page.on('crash', handleLost);

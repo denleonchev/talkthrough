@@ -1,14 +1,15 @@
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { FailureCode } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { BrowserPageLostEvent } from '../browser-context/browser-page-lost.event';
 import { CrmService } from '../crm/crm.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { CrmLoggedInEvent } from './crm-logged-in.event';
 
 @Injectable()
-export class ScenarioRunner implements OnModuleInit {
+export class ScenarioRunner {
   readonly sessionEnded = new Subject<{ sessionId: string; failure?: FailureCode }>();
   private readonly logger = new Logger(ScenarioRunner.name);
 
@@ -19,10 +20,9 @@ export class ScenarioRunner implements OnModuleInit {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  onModuleInit() {
-    this.browserContextManager.pageLost.subscribe((sessionId) => {
-      void this.stop(sessionId, FailureCode.BrowserFailed);
-    });
+  @OnEvent(BrowserPageLostEvent.eventName)
+  async stopWithBrowserFailure({ sessionId }: BrowserPageLostEvent) {
+    await this.stop(sessionId, FailureCode.BrowserFailed);
   }
 
   async start(sessionId: string): Promise<boolean> {
