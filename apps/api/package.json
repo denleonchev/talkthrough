@@ -13,6 +13,7 @@
     "@nestjs/testing": "^12.6.3",
     "@swc/core": "^1.16.22",
     "@types/node": "^26.6.11",
+    "socket.io-client": "^4.8.4",
     "typescript": "^6.0.3",
     "unplugin-swc": "^2.0.0",
     "vitest": "^5.1.2"
@@ -21,11 +22,15 @@
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@nestjs/platform-socket.io": "^12.6.3",
+    "@nestjs/websockets": "^12.6.3",
+    "@talkthrough/shared": "*",
     "nestjs-pino": "^5.3.2",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "playwright": "^1.65.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2"
+    "rxjs": "^7.8.2",
+    "socket.io": "^4.8.4"
   }
 }

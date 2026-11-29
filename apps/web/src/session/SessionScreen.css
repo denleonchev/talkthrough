@@ -1,0 +1,15 @@
+.screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: min(100%, (100vh - 80px) * 1.6);
+  min-width: min(100%, 320px);
+  margin: 0 auto;
+  padding: 16px;
+  aspect-ratio: 960 / 600;
+  border: 1px solid #d5d9e0;
+  border-radius: 8px;
+  background: #fff;
+  text-align: center;
+}

@@ -3,9 +3,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
 RUN npm ci
 COPY tsconfig.base.json ./
 COPY apps apps
+COPY packages packages
 RUN npm run build
 
 FROM node:24-slim AS api
@@ -15,9 +17,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
 RUN npm ci --omit=dev -w apps/api && npm cache clean --force
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+COPY packages packages
 COPY --from=build /app/apps/api/dist apps/api/dist
 USER node
 EXPOSE 3000
