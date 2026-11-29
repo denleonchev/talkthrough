@@ -11,6 +11,7 @@ const createApp = async () => {
 describe('BrowserService', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('starts Chromium with the app and closes it on shutdown', async () => {
@@ -29,5 +30,21 @@ describe('BrowserService', () => {
     const app = await createApp();
 
     await expect(app.init()).rejects.toThrow('no browser');
+  });
+
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['true', true],
+    ['False', true],
+    ['0', true],
+    ['false', false],
+  ])('with CHROMIUM_SANDBOX_ENABLED=%j sets the sandbox to %j', async (value, expected) => {
+    vi.stubEnv('CHROMIUM_SANDBOX_ENABLED', value);
+    const launch = vi.spyOn(chromium, 'launch').mockRejectedValue(new Error('no browser'));
+    const app = await createApp();
+
+    await expect(app.init()).rejects.toThrow('no browser');
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ chromiumSandbox: expected }));
   });
 });

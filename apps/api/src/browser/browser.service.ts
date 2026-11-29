@@ -9,7 +9,7 @@ export class BrowserService implements OnModuleInit, OnApplicationShutdown {
 
   async onModuleInit() {
     this.browser = await chromium.launch({
-      chromiumSandbox: true,
+      chromiumSandbox: process.env.CHROMIUM_SANDBOX_ENABLED !== 'false',
       handleSIGINT: false,
       handleSIGTERM: false,
       handleSIGHUP: false,

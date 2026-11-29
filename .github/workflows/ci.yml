@@ -23,6 +23,8 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps --only-shell chromium
       - run: npm test
+        env:
+          CHROMIUM_SANDBOX_ENABLED: "false"
 
   images:
     needs: check
