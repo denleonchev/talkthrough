@@ -10,7 +10,8 @@ import {
   SOCKET_PATH,
 } from '@talkthrough/shared';
 import { io, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ScenarioRunner } from '../scenario/scenario.runner';
 import { PLACEHOLDER_FRAME } from './placeholder-frame';
 import { WsGatewayModule } from './ws-gateway.module';
 
@@ -27,7 +28,8 @@ const connect = () => {
     socket.on(SocketEvent.Frame, resolve);
     socket.on(SocketEvent.Failed, resolve);
   });
-  return { socket, result };
+  const sessionId = new Promise<string>((resolve) => socket.on(SocketEvent.Session, resolve));
+  return { socket, result, sessionId };
 };
 
 beforeEach(async () => {
@@ -50,4 +52,26 @@ it('sends a picture to two sessions and turns the third away until a slot is fre
 
   first.socket.disconnect();
   await expect.poll(() => connect().result).toEqual(PLACEHOLDER_FRAME);
+});
+
+it('gives each session its own id, separate from the socket id', async () => {
+  const first = connect();
+  const second = connect();
+  const [firstId, secondId] = await Promise.all([first.sessionId, second.sessionId]);
+
+  expect(firstId).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+  expect(firstId).not.toBe(secondId);
+  expect(firstId).not.toBe(first.socket.id);
+});
+
+it('stops the session of a user who leaves while it is starting', async () => {
+  const runner = app.get(ScenarioRunner);
+  const start = vi.spyOn(runner, 'start').mockReturnValueOnce(new Promise(() => undefined));
+  const stop = vi.spyOn(runner, 'stop');
+  const { socket } = connect();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+
+  socket.disconnect();
+
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledWith(start.mock.calls[0]![0]));
 });

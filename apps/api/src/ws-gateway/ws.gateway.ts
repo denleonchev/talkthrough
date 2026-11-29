@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { type OnGatewayConnection, type OnGatewayDisconnect, WebSocketGateway } from '@nestjs/websockets';
 import {
@@ -7,11 +8,16 @@ import {
   SOCKET_PATH,
   SocketEvent,
 } from '@talkthrough/shared';
-import type { Socket } from 'socket.io';
+import type { DefaultEventsMap, Socket } from 'socket.io';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { PLACEHOLDER_FRAME } from './placeholder-frame';
 
-type SessionSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+type SessionSocket = Socket<
+  ClientToServerEvents,
+  ServerToClientEvents,
+  DefaultEventsMap,
+  { sessionId: string }
+>;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
 export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -20,19 +26,22 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(private readonly scenarioRunner: ScenarioRunner) {}
 
   async handleConnection(socket: SessionSocket) {
+    const sessionId = randomUUID();
+    socket.data.sessionId = sessionId;
     try {
-      if (await this.scenarioRunner.start(socket.id)) {
+      if (await this.scenarioRunner.start(sessionId)) {
+        socket.emit(SocketEvent.Session, sessionId);
         socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
         return;
       }
       socket.emit(SocketEvent.Failed, FailureCode.Busy);
     } catch (error) {
-      this.logger.error({ sessionId: socket.id, err: error }, 'Session failed to start');
+      this.logger.error({ sessionId, err: error }, 'Session failed to start');
     }
     socket.disconnect(true);
   }
 
   async handleDisconnect(socket: SessionSocket) {
-    await this.scenarioRunner.stop(socket.id);
+    await this.scenarioRunner.stop(socket.data.sessionId);
   }
 }
