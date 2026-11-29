@@ -67,44 +67,65 @@ describe('ScenarioRunner', () => {
     expect(await runner.start('c')).toBe(true);
   });
 
-  describe('when the user leaves', () => {
+  describe('abandoned sessions', () => {
+    const open = new Set<string>();
+
     beforeEach(async () => {
       vi.useFakeTimers();
+      open.clear();
+      get.mockImplementation((id) => (open.has(id) ? Promise.resolve() : null));
+      create.mockImplementation(async (id) => void open.add(id));
+      close.mockImplementation(async (id) => void open.delete(id));
       await runner.start('a');
-      get.mockReturnValue(Promise.resolve());
+      await runner.start('b');
     });
 
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it('keeps the session for 30 seconds, then ends it', async () => {
+    it('keeps the session until a new user needs its slot', async () => {
       runner.leave('a');
-      await vi.advanceTimersByTimeAsync(29_999);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
       expect(close).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(1);
-      expect(close.mock.calls).toEqual([['a']]);
-    });
-
-    it('keeps the session if the user returns', async () => {
-      runner.leave('a');
-      await vi.advanceTimersByTimeAsync(20_000);
 
       expect(runner.rejoin('a')).toBe(true);
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(close).not.toHaveBeenCalled();
     });
 
-    it('waits the full 30 seconds again after another leave', async () => {
+    it('gives the slot to one new user and creates their context after the old one closes', async () => {
       runner.leave('a');
-      await vi.advanceTimersByTimeAsync(20_000);
-      runner.leave('a');
-      await vi.advanceTimersByTimeAsync(29_999);
-      expect(close).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(31_000);
+      let finishClosing!: () => void;
+      close.mockImplementationOnce((id) => {
+        open.delete(id);
+        return new Promise((resolve) => (finishClosing = resolve));
+      });
 
-      await vi.advanceTimersByTimeAsync(1);
-      expect(close).toHaveBeenCalledTimes(1);
+      const started = runner.start('c');
+      expect(runner.rejoin('a')).toBe(false);
+      expect(await runner.start('d')).toBe(false);
+      expect(open).toEqual(new Set(['b']));
+
+      finishClosing();
+      expect(await started).toBe(true);
+      expect(open).toEqual(new Set(['b', 'c']));
+    });
+
+    it('leaves no context behind when the new user leaves while waiting', async () => {
+      runner.leave('a');
+      await vi.advanceTimersByTimeAsync(31_000);
+      let finishClosing!: () => void;
+      close.mockImplementationOnce((id) => {
+        open.delete(id);
+        return new Promise((resolve) => (finishClosing = resolve));
+      });
+
+      const started = runner.start('c');
+      await runner.stop('c');
+      finishClosing();
+
+      expect(await started).toBe(false);
+      expect(open).toEqual(new Set(['b']));
     });
   });
 

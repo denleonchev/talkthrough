@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { type OnGatewayConnection, type OnGatewayDisconnect, WebSocketGateway } from '@nestjs/websockets';
+import {
+  type OnGatewayConnection,
+  type OnGatewayDisconnect,
+  type OnGatewayInit,
+  WebSocketGateway,
+} from '@nestjs/websockets';
 import {
   type ClientToServerEvents,
   FailureCode,
@@ -8,7 +13,7 @@ import {
   SOCKET_PATH,
   SocketEvent,
 } from '@talkthrough/shared';
-import type { DefaultEventsMap, Socket } from 'socket.io';
+import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { PLACEHOLDER_FRAME } from './placeholder-frame';
 
@@ -20,10 +25,16 @@ type SessionSocket = Socket<
 >;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
-export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(WsGateway.name);
 
   constructor(private readonly scenarioRunner: ScenarioRunner) {}
+
+  afterInit(server: Server) {
+    this.scenarioRunner.sessionEnded.subscribe((sessionId) => {
+      server.in(sessionId).disconnectSockets(true);
+    });
+  }
 
   async handleConnection(socket: SessionSocket) {
     const previousId: unknown = socket.handshake.auth.sessionId;
