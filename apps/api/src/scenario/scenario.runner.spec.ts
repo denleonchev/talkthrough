@@ -10,6 +10,7 @@ describe('ScenarioRunner', () => {
   const create = vi.fn<(sessionId: string) => Promise<void>>();
   const close = vi.fn<(sessionId: string) => Promise<void>>();
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
+  const logIn = vi.fn<(sessionId: string) => Promise<void>>();
   let runner: ScenarioRunner;
 
   beforeEach(async () => {
@@ -17,11 +18,12 @@ describe('ScenarioRunner', () => {
     create.mockReset().mockResolvedValue();
     close.mockReset().mockResolvedValue();
     openCrm.mockReset().mockResolvedValue();
+    logIn.mockReset().mockResolvedValue();
     const moduleRef = await Test.createTestingModule({ imports: [ScenarioModule] })
       .overrideProvider(BrowserContextManager)
       .useValue({ get, create, close })
       .overrideProvider(CrmService)
-      .useValue({ open: openCrm })
+      .useValue({ open: openCrm, logIn })
       .compile();
     moduleRef.useLogger(false);
     runner = moduleRef.get(ScenarioRunner);
@@ -69,6 +71,18 @@ describe('ScenarioRunner', () => {
 
     await expect(runner.start('b')).rejects.toThrow('no CRM');
     expect(close).toHaveBeenCalledWith('b');
+    expect(await runner.start('c')).toBe(true);
+  });
+
+  it('keeps the session after a login and stops it when the login fails', async () => {
+    await runner.start('a');
+    await runner.start('b');
+    await runner.logIn('a');
+    expect(close).not.toHaveBeenCalled();
+
+    logIn.mockRejectedValueOnce(new Error('no login'));
+    await runner.logIn('b');
+    expect(close.mock.calls).toEqual([['b']]);
     expect(await runner.start('c')).toBe(true);
   });
 

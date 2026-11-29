@@ -32,17 +32,40 @@ afterEach(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-it("waits for the login page in the session's page", async () => {
-  respond = (_, response) =>
-    response.writeHead(200, { 'content-type': 'text/html' }).end(`<script>
-      setTimeout(() => (document.body.innerHTML = '<button id="btn-login">Log in</button>'), 300);
-    </script>`);
+const crmPage = `<body></body><script>
+  const menu = '<ul><li data-name="Contact"><a href="#Contact">Contacts</a></li></ul>';
+  const show = () => {
+    document.body.innerHTML = localStorage.loggedIn ? menu : '<button id="btn-login">Log in</button>';
+    const button = document.getElementById('btn-login');
+    if (button) button.onclick = async () => {
+      await fetch('/login', { method: 'POST' });
+      localStorage.loggedIn = true;
+      setTimeout(show, 300);
+    };
+  };
+  setTimeout(show, 300);
+</script>`;
 
-  await moduleRef.get(CrmService).open('a');
+it('opens the login page, then logs in to each session separately', async () => {
+  let logins = 0;
+  respond = (request, response) => {
+    if (request.url === '/login') logins++;
+    response.writeHead(200, { 'content-type': 'text/html' }).end(crmPage);
+  };
+  await manager.create('b');
 
-  const page = await manager.getPage('a');
-  expect(page!.url()).toBe(process.env.ESPO_URL);
-  expect(await page!.locator('#btn-login').isVisible()).toBe(true);
+  for (const sessionId of ['a', 'b']) {
+    const loginsBefore = logins;
+    await moduleRef.get(CrmService).open(sessionId);
+    const page = await manager.getPage(sessionId);
+    expect(page!.url()).toBe(process.env.ESPO_URL);
+    expect(await page!.locator('#btn-login').isVisible()).toBe(true);
+    expect(logins).toBe(loginsBefore);
+
+    await moduleRef.get(CrmService).logIn(sessionId);
+    expect(await page!.getByText('Contacts').isVisible()).toBe(true);
+  }
+  expect(logins).toBe(2);
 });
 
 it('fails and logs the error when EspoCRM is unavailable', async () => {

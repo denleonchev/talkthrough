@@ -1,7 +1,7 @@
 # 3. Playwright drives external EspoCRM
 
-- EspoCRM: the public demo; URL and login from env.
-- Playwright, one headless Chromium in its sandbox (custom seccomp profile), one context per session, shared login.
+- EspoCRM: the public demo; URL from env, login as its preselected user.
+- Playwright, one headless Chromium in its sandbox (custom seccomp profile), one context and its own login per session.
 - Agent reads an accessibility snapshot and acts by role and name. Our own collector finds form fields by visible label.
 - Live view: CDP screencast over the session socket, view-only.
 

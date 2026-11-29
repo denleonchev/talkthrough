@@ -10,7 +10,7 @@ import {
   SOCKET_PATH,
 } from '@talkthrough/shared';
 import { io, type Socket } from 'socket.io-client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, type MockInstance, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
 import { ScenarioRunner } from '../scenario/scenario.runner';
@@ -23,6 +23,7 @@ type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 let app: INestApplication;
 let clients: ClientSocket[];
+let logIn: MockInstance<CrmService['logIn']>;
 
 const connect = (previousId?: string, { autoConfirm = true } = {}) => {
   const { port } = app.getHttpServer().address() as AddressInfo;
@@ -55,6 +56,7 @@ beforeEach(async () => {
     const page = await moduleRef.get(BrowserContextManager).getPage(sessionId);
     await page!.setContent(`<h1>${sessionId}</h1>`);
   });
+  logIn = vi.spyOn(moduleRef.get(CrmService), 'logIn').mockResolvedValue();
   app = moduleRef.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
 });
@@ -72,6 +74,19 @@ it('sends a picture to two sessions and turns the third away until a slot is fre
 
   await app.get(ScenarioRunner).stop(await first.sessionId);
   expect(await connect().result).toSatisfy(isJpeg);
+});
+
+it('logs in only after the screencast has started', async () => {
+  let finishStart!: () => void;
+  const start = vi
+    .spyOn(app.get(ScreencastService), 'start')
+    .mockReturnValueOnce(new Promise((resolve) => (finishStart = () => resolve(async () => undefined))));
+  const { sessionId } = connect();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+  expect(logIn).not.toHaveBeenCalled();
+
+  finishStart();
+  await vi.waitFor(async () => expect(logIn).toHaveBeenCalledWith(await sessionId));
 });
 
 it('gives each session its own id, separate from the socket id', async () => {
@@ -111,6 +126,7 @@ it('returns to the same session and context after a disconnect, even with no fre
   expect(await returned.sessionId).toBe(sessionId);
   expect(await returned.result).toSatisfy(isJpeg);
   expect(await manager.get(sessionId)).toBe(context);
+  expect(logIn.mock.calls.filter(([id]) => id === sessionId)).toHaveLength(1);
 });
 
 it('moves the session to the newest tab and keeps it when the old one disconnects', async () => {
@@ -176,6 +192,7 @@ it('keeps the session when its picture could not be taken', async () => {
   const disconnected = new Promise((resolve) => failed.socket.on('disconnect', resolve));
   const sessionId = await failed.sessionId;
   await disconnected;
+  expect(logIn).toHaveBeenCalledWith(sessionId);
 
   const returned = connect(sessionId);
   expect(await returned.sessionId).toBe(sessionId);
