@@ -1,14 +1,14 @@
 import { Test } from '@nestjs/testing';
 import { chromium } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BrowserService } from './browser.service';
+import { BrowserContextManager } from './browser-context.manager';
 
 const createApp = async () => {
-  const moduleRef = await Test.createTestingModule({ providers: [BrowserService] }).compile();
+  const moduleRef = await Test.createTestingModule({ providers: [BrowserContextManager] }).compile();
   return moduleRef.createNestApplication({ logger: false });
 };
 
-describe('BrowserService', () => {
+describe('BrowserContextManager', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
@@ -16,7 +16,7 @@ describe('BrowserService', () => {
 
   it('starts Chromium with the app and closes it on shutdown', async () => {
     const app = await createApp();
-    const browser = app.get(BrowserService);
+    const browser = app.get(BrowserContextManager);
 
     await app.init();
     expect(browser.isRunning()).toBe(true);

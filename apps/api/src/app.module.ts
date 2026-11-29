@@ -1,12 +1,12 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
-import { BrowserModule } from './browser/browser.module';
+import { BrowserContextModule } from './browser-context/browser-context.module';
 import { HealthModule } from './health/health.module';
 import { WsGatewayModule } from './ws-gateway/ws-gateway.module';
 
 @Module({
   imports: [
-    BrowserModule,
+    BrowserContextModule,
     HealthModule,
     WsGatewayModule,
     LoggerModule.forRoot({

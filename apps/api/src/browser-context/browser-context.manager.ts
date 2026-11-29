@@ -3,8 +3,8 @@ import { SCREEN_SIZE } from '@talkthrough/shared';
 import { type Browser, chromium } from 'playwright';
 
 @Injectable()
-export class BrowserService implements OnModuleInit, OnApplicationShutdown {
-  private readonly logger = new Logger(BrowserService.name);
+export class BrowserContextManager implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(BrowserContextManager.name);
   private browser?: Browser;
   private closing = false;
 
