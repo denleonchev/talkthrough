@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
+import { BrowserService } from './browser/browser.service';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -13,5 +14,6 @@ import { HealthController } from './health/health.controller';
     }),
   ],
   controllers: [HealthController],
+  providers: [BrowserService],
 })
 export class AppModule {}

@@ -29,6 +29,8 @@ Rationale in docs/adr/.
 
 - Never commit, push, or open a PR unless explicitly told to. Leave finished work
   in the working tree and say it's ready. Branches may be created freely.
+- Code comments: none by default. Add one only when the code would be misread
+  or broken without it; never to say what the code does.
 - Commits: feat|fix|refactor|chore|docs(scope): imperative. PRs are
   squash-merged: the PR title and body become the commit on main.
 - Branches: type/short-description
