@@ -12,6 +12,7 @@ import {
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { CrmService } from '../crm/crm.service';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
 import { WsGatewayModule } from './ws-gateway.module';
@@ -50,6 +51,10 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
 beforeEach(async () => {
   clients = [];
   const moduleRef = await Test.createTestingModule({ imports: [WsGatewayModule] }).compile();
+  vi.spyOn(moduleRef.get(CrmService), 'open').mockImplementation(async (sessionId) => {
+    const page = await moduleRef.get(BrowserContextManager).getPage(sessionId);
+    await page!.setContent(`<h1>${sessionId}</h1>`);
+  });
   app = moduleRef.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
 });

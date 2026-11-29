@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { CrmService } from '../crm/crm.service';
 import { ScenarioModule } from './scenario.module';
 import { ScenarioRunner } from './scenario.runner';
 
@@ -8,15 +9,19 @@ describe('ScenarioRunner', () => {
   const get = vi.fn<(sessionId: string) => Promise<void> | null>();
   const create = vi.fn<(sessionId: string) => Promise<void>>();
   const close = vi.fn<(sessionId: string) => Promise<void>>();
+  const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   let runner: ScenarioRunner;
 
   beforeEach(async () => {
     get.mockReset().mockReturnValue(null);
     create.mockReset().mockResolvedValue();
     close.mockReset().mockResolvedValue();
+    openCrm.mockReset().mockResolvedValue();
     const moduleRef = await Test.createTestingModule({ imports: [ScenarioModule] })
       .overrideProvider(BrowserContextManager)
       .useValue({ get, create, close })
+      .overrideProvider(CrmService)
+      .useValue({ open: openCrm })
       .compile();
     moduleRef.useLogger(false);
     runner = moduleRef.get(ScenarioRunner);
@@ -58,6 +63,15 @@ describe('ScenarioRunner', () => {
     expect(await runner.start('c')).toBe(true);
   });
 
+  it('closes the context and frees the slot when the CRM could not be opened', async () => {
+    await runner.start('a');
+    openCrm.mockRejectedValueOnce(new Error('no CRM'));
+
+    await expect(runner.start('b')).rejects.toThrow('no CRM');
+    expect(close).toHaveBeenCalledWith('b');
+    expect(await runner.start('c')).toBe(true);
+  });
+
   it('frees the slot even when the context fails to close', async () => {
     await runner.start('a');
     await runner.start('b');
@@ -90,6 +104,7 @@ describe('ScenarioRunner', () => {
       expect(close).not.toHaveBeenCalled();
 
       expect(runner.rejoin('a')).toBe(true);
+      expect(openCrm.mock.calls).toEqual([['a'], ['b']]);
     });
 
     it('gives the slot to one new user and creates their context after the old one closes', async () => {
@@ -125,6 +140,7 @@ describe('ScenarioRunner', () => {
       finishClosing();
 
       expect(await started).toBe(false);
+      expect(openCrm).not.toHaveBeenCalledWith('c');
       expect(open).toEqual(new Set(['b']));
     });
   });
