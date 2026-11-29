@@ -1,13 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { SCREEN_SIZE } from '@talkthrough/shared';
+import { useLiveFrames } from './useLiveFrames';
 
-export function LiveScreen({ frame }: { frame: Blob }) {
-  const imageRef = useRef<HTMLImageElement>(null);
+export function LiveScreen({ hidden }: { hidden: boolean }) {
+  const canvasRef = useLiveFrames();
 
-  useEffect(() => {
-    const url = URL.createObjectURL(frame);
-    if (imageRef.current) imageRef.current.src = url;
-    return () => URL.revokeObjectURL(url);
-  }, [frame]);
-
-  return <img ref={imageRef} alt="Live browser screen, view only" />;
+  return (
+    <canvas ref={canvasRef} {...SCREEN_SIZE} hidden={hidden} role="img" aria-label="Live browser screen, view only" />
+  );
 }
