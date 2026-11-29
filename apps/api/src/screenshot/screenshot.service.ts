@@ -6,8 +6,7 @@ export class ScreenshotService {
   constructor(private readonly browserContextManager: BrowserContextManager) {}
 
   async take(sessionId: string): Promise<Buffer<ArrayBuffer>> {
-    const context = await this.browserContextManager.get(sessionId);
-    const page = context?.pages()[0];
+    const page = await this.browserContextManager.getPage(sessionId);
     if (!page) throw new Error(`Session ${sessionId} has no page`);
 
     const isBlank = (await page.locator('body').innerText()) === '';

@@ -1,9 +1,10 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { SCREEN_SIZE } from '@talkthrough/shared';
-import { type Browser, type BrowserContext, chromium } from 'playwright';
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
 
 interface SessionContext {
   context: Promise<BrowserContext>;
+  page: Promise<Page>;
   closing?: Promise<void>;
 }
 
@@ -37,13 +38,23 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     return sessionContext && !sessionContext.closing ? sessionContext.context : null;
   }
 
+  getPage(sessionId: string): Promise<Page> | null {
+    const sessionContext = this.sessionContexts.get(sessionId);
+    return sessionContext && !sessionContext.closing ? sessionContext.page : null;
+  }
+
   async create(sessionId: string): Promise<BrowserContext> {
     if (this.get(sessionId)) throw new Error(`Session ${sessionId} already has a browser context`);
 
     const previousClosing = this.sessionContexts.get(sessionId)?.closing;
-    const sessionContext: SessionContext = { context: this.newContext(sessionId, previousClosing) };
+    const created = this.newContext(sessionId, previousClosing);
+    const sessionContext: SessionContext = {
+      context: created.then(({ context }) => context),
+      page: created.then(({ page }) => page),
+    };
     this.sessionContexts.set(sessionId, sessionContext);
     sessionContext.context.catch(() => this.forget(sessionId, sessionContext));
+    sessionContext.page.catch(() => undefined);
     return sessionContext.context;
   }
 
@@ -64,13 +75,13 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     const startedAt = Date.now();
     const context = await this.browser.newContext({ viewport: SCREEN_SIZE });
     try {
-      await context.newPage();
+      const page = await context.newPage();
+      this.logContext('Browser context created', sessionId, startedAt);
+      return { context, page };
     } catch (error) {
       await context.close();
       throw error;
     }
-    this.logContext('Browser context created', sessionId, startedAt);
-    return context;
   }
 
   private async closeContext(sessionId: string, sessionContext: SessionContext) {

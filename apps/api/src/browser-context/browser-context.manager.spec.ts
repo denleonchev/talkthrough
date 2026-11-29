@@ -56,21 +56,35 @@ describe('session contexts', () => {
     const second = await manager.create('second');
 
     expect(first).not.toBe(second);
-    expect(first.pages()).toHaveLength(1);
+    expect(first.pages()).toEqual([await manager.getPage('first')]);
     expect(await manager.get('first')).toBe(first);
     expect(await manager.get('second')).toBe(second);
     await expect(manager.create('first')).rejects.toThrow('already has');
 
     await manager.close('first');
     expect(manager.get('first')).toBeNull();
+    expect(manager.getPage('first')).toBeNull();
     expect(await manager.get('second')).toBe(second);
     await expect(second.newPage()).resolves.toBeDefined();
   });
 
-  it('returns a context that is still being created', async () => {
+  it('returns a context and its page that are still being created', async () => {
     const creating = manager.create('same');
+    const page = manager.getPage('same');
 
     expect(await manager.get('same')).toBe(await creating);
+    expect((await creating).pages()).toEqual([await page]);
+  });
+
+  it('never returns another page as the page of the session', async () => {
+    const context = await manager.create('popup');
+    const page = await manager.getPage('popup');
+    const popup = await context.newPage();
+    expect(await manager.getPage('popup')).toBe(page);
+
+    await page!.close();
+    expect(context.pages()).toEqual([popup]);
+    expect(await manager.getPage('popup')).toBe(page);
   });
 
   it('creates a new context only after the old one has closed', async () => {
@@ -83,6 +97,7 @@ describe('session contexts', () => {
 
     const closing = manager.close('returning');
     expect(manager.get('returning')).toBeNull();
+    expect(manager.getPage('returning')).toBeNull();
     const next = manager.create('returning');
     void next.then(created);
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -132,5 +147,6 @@ describe('session contexts', () => {
 
     await expect(stopped.create('failed')).rejects.toThrow('Chromium is not running');
     expect(stopped.get('failed')).toBeNull();
+    expect(stopped.getPage('failed')).toBeNull();
   });
 });
