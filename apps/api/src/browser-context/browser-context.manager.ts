@@ -1,6 +1,7 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { SCREEN_SIZE } from '@talkthrough/shared';
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright';
+import { Subject } from 'rxjs';
 
 interface SessionContext {
   context: Promise<BrowserContext>;
@@ -10,27 +11,20 @@ interface SessionContext {
 
 @Injectable()
 export class BrowserContextManager implements OnModuleInit, OnApplicationShutdown {
+  readonly pageLost = new Subject<string>();
   private readonly logger = new Logger(BrowserContextManager.name);
-  private browser?: Browser;
+  private browser?: Promise<Browser>;
   private closing = false;
   private readonly sessionContexts = new Map<string, SessionContext>();
 
   async onModuleInit() {
-    this.browser = await chromium.launch({
-      chromiumSandbox: process.env.CHROMIUM_SANDBOX_ENABLED !== 'false',
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    });
-    this.browser.on('disconnected', () => {
-      if (!this.closing) this.logger.error('Chromium stopped unexpectedly');
-    });
-    this.logger.log(`Chromium ${this.browser.version()} started`);
+    await this.getBrowser();
   }
 
   async onApplicationShutdown() {
     this.closing = true;
-    await this.browser?.close();
+    const browser = await this.browser?.catch(() => undefined);
+    await browser?.close();
   }
 
   get(sessionId: string): Promise<BrowserContext> | null {
@@ -53,8 +47,14 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
       page: created.then(({ page }) => page),
     };
     this.sessionContexts.set(sessionId, sessionContext);
-    sessionContext.context.catch(() => this.forget(sessionId, sessionContext));
-    sessionContext.page.catch(() => undefined);
+    sessionContext.context.catch((error: unknown) => {
+      this.logger.error({ sessionId, err: error }, 'Browser context failed to open');
+      this.forget(sessionId, sessionContext);
+    });
+    sessionContext.page.then(
+      (page) => this.watchPage(page, sessionId, sessionContext),
+      () => undefined,
+    );
     return sessionContext.context;
   }
 
@@ -65,15 +65,49 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     await sessionContext.closing;
   }
 
-  isRunning() {
-    return this.browser?.isConnected() ?? false;
+  private getBrowser(): Promise<Browser> {
+    this.browser ??= this.launch();
+    return this.browser;
+  }
+
+  private async launch(): Promise<Browser> {
+    try {
+      const browser = await chromium.launch({
+        chromiumSandbox: process.env.CHROMIUM_SANDBOX_ENABLED !== 'false',
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      });
+      browser.on('disconnected', () => {
+        if (this.closing) return;
+        this.logger.error('Chromium stopped unexpectedly');
+        this.browser = undefined;
+      });
+      this.logger.log(`Chromium ${browser.version()} started`);
+      return browser;
+    } catch (error) {
+      this.browser = undefined;
+      throw error;
+    }
+  }
+
+  private watchPage(page: Page, sessionId: string, sessionContext: SessionContext) {
+    const handleLost = () => {
+      const isCurrent = this.sessionContexts.get(sessionId) === sessionContext;
+      if (this.closing || sessionContext.closing || !isCurrent) return;
+      this.logger.error({ sessionId }, 'Page closed or crashed unexpectedly');
+      this.pageLost.next(sessionId);
+    };
+    page.on('close', handleLost);
+    page.on('crash', handleLost);
   }
 
   private async newContext(sessionId: string, previousClosing?: Promise<void>) {
     await previousClosing?.catch(() => undefined);
-    if (!this.browser) throw new Error('Chromium is not running');
+    if (this.closing) throw new Error('Chromium is shutting down');
     const startedAt = Date.now();
-    const context = await this.browser.newContext({ viewport: SCREEN_SIZE });
+    const browser = await this.getBrowser();
+    const context = await browser.newContext({ viewport: SCREEN_SIZE });
     try {
       const page = await context.newPage();
       this.logContext('Browser context created', sessionId, startedAt);

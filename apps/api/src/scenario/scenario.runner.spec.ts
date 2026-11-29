@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { FailureCode } from '@talkthrough/shared';
+import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
@@ -13,9 +14,11 @@ describe('ScenarioRunner', () => {
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   const logIn = vi.fn<(sessionId: string) => Promise<void>>();
   const onEnded = vi.fn<(event: { sessionId: string; failure?: FailureCode }) => void>();
+  let pageLost: Subject<string>;
   let runner: ScenarioRunner;
 
   beforeEach(async () => {
+    pageLost = new Subject();
     get.mockReset().mockReturnValue(null);
     create.mockReset().mockResolvedValue();
     close.mockReset().mockResolvedValue();
@@ -23,12 +26,13 @@ describe('ScenarioRunner', () => {
     logIn.mockReset().mockResolvedValue();
     const moduleRef = await Test.createTestingModule({ imports: [ScenarioModule] })
       .overrideProvider(BrowserContextManager)
-      .useValue({ get, create, close })
+      .useValue({ get, create, close, pageLost })
       .overrideProvider(CrmService)
       .useValue({ open: openCrm, logIn })
       .compile();
     moduleRef.useLogger(false);
     runner = moduleRef.get(ScenarioRunner);
+    runner.onModuleInit();
     onEnded.mockReset();
     runner.sessionEnded.subscribe(onEnded);
   });
@@ -91,6 +95,17 @@ describe('ScenarioRunner', () => {
     expect(close.mock.calls).toEqual([['b']]);
     expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.LoginFailed }]]);
     expect(await runner.start('c')).toBe(true);
+  });
+
+  it('ends only the session that lost its page and frees its slot', async () => {
+    await runner.start('a');
+    await runner.start('b');
+
+    pageLost.next('b');
+
+    expect(onEnded.mock.calls).toEqual([[{ sessionId: 'b', failure: FailureCode.BrowserFailed }]]);
+    await vi.waitFor(async () => expect(await runner.start('c')).toBe(true));
+    expect(close.mock.calls).toEqual([['b']]);
   });
 
   it('frees the slot even when the context fails to close', async () => {

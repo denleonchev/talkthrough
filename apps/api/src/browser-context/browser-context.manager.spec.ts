@@ -1,6 +1,8 @@
+import type { EventEmitter } from 'node:events';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { type Browser, chromium } from 'playwright';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from './browser-context.manager';
 
 const createApp = async () => {
@@ -15,14 +17,15 @@ describe('BrowserContextManager', () => {
   });
 
   it('starts Chromium with the app and closes it on shutdown', async () => {
+    const launch = vi.spyOn(chromium, 'launch');
     const app = await createApp();
-    const browser = app.get(BrowserContextManager);
 
     await app.init();
-    expect(browser.isRunning()).toBe(true);
+    const browser = await launch.mock.results[0]!.value;
+    expect(browser.isConnected()).toBe(true);
 
     await app.close();
-    expect(browser.isRunning()).toBe(false);
+    expect(browser.isConnected()).toBe(false);
   });
 
   it('does not let the app start without Chromium', async () => {
@@ -142,11 +145,72 @@ describe('session contexts', () => {
     expect(failing.get('failed')).toBeNull();
   });
 
-  it('forgets a context that could not be created', async () => {
-    const stopped = new BrowserContextManager();
+  it('logs a context that could not be created and starts Chromium for the next one', async () => {
+    const logError = vi.spyOn(Logger.prototype, 'error');
+    vi.spyOn(chromium, 'launch').mockRejectedValueOnce(new Error('no browser'));
+    const failing = new BrowserContextManager();
 
-    await expect(stopped.create('failed')).rejects.toThrow('Chromium is not running');
-    expect(stopped.get('failed')).toBeNull();
-    expect(stopped.getPage('failed')).toBeNull();
+    await expect(failing.create('failed')).rejects.toThrow('no browser');
+    expect(failing.get('failed')).toBeNull();
+    expect(failing.getPage('failed')).toBeNull();
+    expect(logError).toHaveBeenCalledTimes(1);
+
+    await expect(failing.create('next')).resolves.toBeDefined();
+    await failing.onApplicationShutdown();
+  });
+});
+
+describe('lost pages', () => {
+  let manager: BrowserContextManager;
+  let browser: Browser;
+  const onLost = vi.fn<(sessionId: string) => void>();
+
+  beforeEach(async () => {
+    const launch = vi.spyOn(chromium, 'launch');
+    manager = new BrowserContextManager();
+    await manager.onModuleInit();
+    browser = await launch.mock.results.at(-1)!.value;
+    onLost.mockReset();
+    manager.pageLost.subscribe(onLost);
+    await manager.create('a');
+    await manager.create('b');
+  });
+
+  afterEach(async () => {
+    await manager.onApplicationShutdown();
+    vi.restoreAllMocks();
+  });
+
+  it('reports every session and starts Chromium again after it stops', async () => {
+    manager.pageLost.subscribe((sessionId) => void manager.close(sessionId).catch(() => undefined));
+
+    await browser.close();
+
+    await vi.waitFor(() => expect(onLost.mock.calls.flat().sort()).toEqual(['a', 'b']));
+    const next = await manager.create('next');
+    expect(next.browser()).not.toBe(browser);
+    expect(next.pages()).toEqual([await manager.getPage('next')]);
+  });
+
+  it('reports only the session whose page closed', async () => {
+    await (await manager.getPage('a'))!.close();
+
+    expect(onLost.mock.calls).toEqual([['a']]);
+    expect(browser.isConnected()).toBe(true);
+  });
+
+  it('reports only the session whose page crashed', async () => {
+    const page: unknown = await manager.getPage('a');
+
+    (page as EventEmitter).emit('crash');
+
+    expect(onLost.mock.calls).toEqual([['a']]);
+  });
+
+  it('reports nothing when a session or the app closes normally', async () => {
+    await manager.close('a');
+    await manager.onApplicationShutdown();
+
+    expect(onLost).not.toHaveBeenCalled();
   });
 });

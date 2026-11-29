@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { FailureCode } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
@@ -6,7 +6,7 @@ import { CrmService } from '../crm/crm.service';
 import { SessionsService } from '../sessions/sessions.service';
 
 @Injectable()
-export class ScenarioRunner {
+export class ScenarioRunner implements OnModuleInit {
   readonly sessionEnded = new Subject<{ sessionId: string; failure?: FailureCode }>();
   private readonly logger = new Logger(ScenarioRunner.name);
 
@@ -15,6 +15,12 @@ export class ScenarioRunner {
     private readonly browserContextManager: BrowserContextManager,
     private readonly crmService: CrmService,
   ) {}
+
+  onModuleInit() {
+    this.browserContextManager.pageLost.subscribe((sessionId) => {
+      void this.stop(sessionId, FailureCode.BrowserFailed);
+    });
+  }
 
   async start(sessionId: string): Promise<boolean> {
     if (!this.sessionsService.start(sessionId)) {
