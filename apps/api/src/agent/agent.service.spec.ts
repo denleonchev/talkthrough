@@ -1,17 +1,25 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScenarioRunner } from '../scenario/scenario.runner';
 import { AgentService } from './agent.service';
+import { ChatUpdatedEvent } from './chat-updated.event';
 import { ConversationRepository } from './conversation.repository';
 
 describe('AgentService', () => {
+  let eventEmitter: EventEmitter2;
   let sessionEnded: Subject<{ sessionId: string }>;
   let agent: AgentService;
 
   beforeEach(() => {
+    eventEmitter = new EventEmitter2();
     sessionEnded = new Subject();
-    agent = new AgentService({ sessionEnded } as unknown as ScenarioRunner, new ConversationRepository());
+    agent = new AgentService(
+      { sessionEnded } as unknown as ScenarioRunner,
+      new ConversationRepository(),
+      eventEmitter,
+    );
     agent.onModuleInit();
   });
 
@@ -51,14 +59,14 @@ describe('AgentService', () => {
   });
 
   it('deletes the chat when its session ends and drops the late reply', async () => {
-    const onChanged = vi.fn();
+    const onUpdated = vi.fn();
     agent.receiveMessage('a', 'Hello');
-    agent.chatChanged.subscribe(onChanged);
+    eventEmitter.on(ChatUpdatedEvent.eventName, onUpdated);
 
     sessionEnded.next({ sessionId: 'a' });
     await new Promise((resolve) => setTimeout(resolve, 700));
 
     expect(agent.getChat('a')).toEqual({ messages: [], isReplying: false });
-    expect(onChanged).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
   });
 });
