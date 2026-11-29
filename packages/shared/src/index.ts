@@ -2,10 +2,14 @@ export const SOCKET_PATH = '/api/socket.io';
 
 export const SCREEN_SIZE = { width: 960, height: 600 };
 
+export const MESSAGE_MAX_LENGTH = 1_000;
+
 export const SocketEvent = {
   Session: 'session',
   Frame: 'frame',
   Failed: 'failed',
+  Chat: 'chat',
+  Message: 'message',
 } as const;
 
 export const FailureCode = {
@@ -20,10 +24,23 @@ export type FailureCode = (typeof FailureCode)[keyof typeof FailureCode];
 
 export type Jpeg = ArrayBuffer | Uint8Array<ArrayBuffer>;
 
+export interface ChatMessage {
+  author: 'user' | 'agent';
+  text: string;
+}
+
+export interface Chat {
+  messages: ChatMessage[];
+  isReplying: boolean;
+}
+
 export interface ServerToClientEvents {
   [SocketEvent.Session]: (sessionId: string) => void;
   [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
+  [SocketEvent.Chat]: (chat: Chat) => void;
 }
 
-export type ClientToServerEvents = Record<never, never>;
+export interface ClientToServerEvents {
+  [SocketEvent.Message]: (text: string) => void;
+}

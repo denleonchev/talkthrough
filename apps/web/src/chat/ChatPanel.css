@@ -1,0 +1,42 @@
+.chat {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 240px;
+  border: 1px solid #d5d9e0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.chat-messages {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.chat-messages p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.chat-messages p[data-author='user'] {
+  text-align: right;
+}
+
+.chat form {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+}
+
+.chat input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .chat {
+    height: auto;
+    contain: size;
+  }
+}
