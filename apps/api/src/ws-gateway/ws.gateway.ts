@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { type OnGatewayConnection, type OnGatewayDisconnect, WebSocketGateway } from '@nestjs/websockets';
 import {
   type ClientToServerEvents,
@@ -7,25 +8,31 @@ import {
   SocketEvent,
 } from '@talkthrough/shared';
 import type { Socket } from 'socket.io';
-import { SessionsService } from '../sessions/sessions.service';
+import { ScenarioRunner } from '../scenario/scenario.runner';
 import { PLACEHOLDER_FRAME } from './placeholder-frame';
 
 type SessionSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
 export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  constructor(private readonly sessionsService: SessionsService) {}
+  private readonly logger = new Logger(WsGateway.name);
 
-  handleConnection(socket: SessionSocket) {
-    if (this.sessionsService.start(socket.id)) {
-      socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
-      return;
+  constructor(private readonly scenarioRunner: ScenarioRunner) {}
+
+  async handleConnection(socket: SessionSocket) {
+    try {
+      if (await this.scenarioRunner.start(socket.id)) {
+        socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
+        return;
+      }
+      socket.emit(SocketEvent.Failed, FailureCode.Busy);
+    } catch (error) {
+      this.logger.error({ sessionId: socket.id, err: error }, 'Session failed to start');
     }
-    socket.emit(SocketEvent.Failed, FailureCode.Busy);
     socket.disconnect(true);
   }
 
-  handleDisconnect(socket: SessionSocket) {
-    this.sessionsService.end(socket.id);
+  async handleDisconnect(socket: SessionSocket) {
+    await this.scenarioRunner.stop(socket.id);
   }
 }
