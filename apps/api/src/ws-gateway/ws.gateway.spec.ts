@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import {
   type Chat,
@@ -55,7 +56,9 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
 
 beforeEach(async () => {
   clients = [];
-  const moduleRef = await Test.createTestingModule({ imports: [WsGatewayModule] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [EventEmitterModule.forRoot(), WsGatewayModule],
+  }).compile();
   vi.spyOn(moduleRef.get(CrmService), 'open').mockImplementation(async (sessionId) => {
     const page = await moduleRef.get(BrowserContextManager).getPage(sessionId);
     await page!.setContent(`<h1>${sessionId}</h1>`);
