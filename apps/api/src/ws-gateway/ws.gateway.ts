@@ -15,7 +15,7 @@ import {
 } from '@talkthrough/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { ScenarioRunner } from '../scenario/scenario.runner';
-import { PLACEHOLDER_FRAME } from './placeholder-frame';
+import { ScreenshotService } from '../screenshot/screenshot.service';
 
 type SessionSocket = Socket<
   ClientToServerEvents,
@@ -28,7 +28,10 @@ type SessionSocket = Socket<
 export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(WsGateway.name);
 
-  constructor(private readonly scenarioRunner: ScenarioRunner) {}
+  constructor(
+    private readonly scenarioRunner: ScenarioRunner,
+    private readonly screenshotService: ScreenshotService,
+  ) {}
 
   afterInit(server: Server) {
     this.scenarioRunner.sessionEnded.subscribe((sessionId) => {
@@ -51,11 +54,12 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
-        socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
+        socket.emit(SocketEvent.Frame, await this.screenshotService.take(sessionId));
         return;
       }
       socket.emit(SocketEvent.Failed, FailureCode.Busy);
     } catch (error) {
+      if (!socket.connected) return;
       this.logger.error({ sessionId, err: error }, 'Session failed to start');
     }
     socket.disconnect(true);
