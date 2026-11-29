@@ -34,6 +34,14 @@ export class ScenarioRunner {
     return false;
   }
 
+  async logIn(sessionId: string) {
+    try {
+      await this.crmService.logIn(sessionId);
+    } catch {
+      await this.stop(sessionId);
+    }
+  }
+
   leave(sessionId: string) {
     if (!this.browserContextManager.get(sessionId)) return;
     this.sessionsService.disconnect(sessionId);

@@ -56,11 +56,11 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
-        const stopScreencast = await this.screencastService.start(sessionId, (jpeg) =>
-          socket.timeout(FRAME_CONFIRM_TIMEOUT_MS).emitWithAck(SocketEvent.Frame, jpeg),
-        );
-        if (socket.connected) socket.once('disconnect', stopScreencast);
-        else await stopScreencast();
+        try {
+          await this.startScreencast(socket);
+        } finally {
+          if (!rejoinedId) void this.scenarioRunner.logIn(sessionId);
+        }
         return;
       }
       socket.emit(SocketEvent.Failed, FailureCode.Busy);
@@ -78,5 +78,13 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
     } else if (!socket.nsp.adapter.rooms.has(sessionId)) {
       this.scenarioRunner.leave(sessionId);
     }
+  }
+
+  private async startScreencast(socket: SessionSocket) {
+    const stopScreencast = await this.screencastService.start(socket.data.sessionId, (jpeg) =>
+      socket.timeout(FRAME_CONFIRM_TIMEOUT_MS).emitWithAck(SocketEvent.Frame, jpeg),
+    );
+    if (socket.connected) socket.once('disconnect', stopScreencast);
+    else await stopScreencast();
   }
 }

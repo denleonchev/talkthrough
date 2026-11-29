@@ -4,7 +4,7 @@ import { type SessionStatus, useSession } from './useSession';
 import './SessionScreen.css';
 
 const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
-  connecting: 'Connecting…',
+  connecting: 'Opening EspoCRM…',
   [FailureCode.Busy]: 'Busy, please try again later',
   [FailureCode.Replaced]: 'This session is open in another tab.',
   ended: 'The session has ended. Please reload the page.',
