@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Subject } from 'rxjs';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { CrmService } from '../crm/crm.service';
 import { SessionsService } from '../sessions/sessions.service';
 
 @Injectable()
@@ -11,6 +12,7 @@ export class ScenarioRunner {
   constructor(
     private readonly sessionsService: SessionsService,
     private readonly browserContextManager: BrowserContextManager,
+    private readonly crmService: CrmService,
   ) {}
 
   async start(sessionId: string): Promise<boolean> {
@@ -22,6 +24,7 @@ export class ScenarioRunner {
     }
     try {
       await (this.browserContextManager.get(sessionId) ?? this.browserContextManager.create(sessionId));
+      if (this.sessionsService.isActive(sessionId)) await this.crmService.open(sessionId);
     } catch (error) {
       await this.stop(sessionId);
       throw error;
