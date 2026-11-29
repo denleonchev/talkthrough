@@ -1,11 +1,12 @@
 # 4. Sessions
 
-- One socket.io connection per session, state in memory.
+- At most one socket.io connection per session, state in memory.
 - Event names and types live in `packages/shared`, used by the API and the page.
-- Cap from env (2 until measured); over it → "Busy".
+- Cap from env (2 until measured).
 - The page rejoins by session id; the newest tab wins.
-- The slot is held for 30 s after a disconnect. A session ends after 10 min without user activity.
+- A session outlives its connection. If no slot is free, a new user replaces the session disconnected longest (over 30 s), else idle longest (over 2 min), else gets "Busy".
+- After 10 min without user or agent activity, any session ends.
 
-**Why:** socket.io gives reconnects and acks. The time limits free abandoned slots.
+**Why:** socket.io gives reconnects and acks. Abandoned sessions don't block new users.
 
 **Limit:** a deploy ends all sessions.
