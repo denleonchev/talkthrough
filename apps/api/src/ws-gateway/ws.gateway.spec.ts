@@ -13,8 +13,10 @@ import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { ScenarioRunner } from '../scenario/scenario.runner';
-import { PLACEHOLDER_FRAME } from './placeholder-frame';
+import { ScreenshotService } from '../screenshot/screenshot.service';
 import { WsGatewayModule } from './ws-gateway.module';
+
+const isJpeg = (frame: unknown) => Buffer.isBuffer(frame) && frame.readUInt16BE(0) === 0xffd8;
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
@@ -52,12 +54,12 @@ afterEach(async () => {
 
 it('sends a picture to two sessions and turns the third away until a slot is free', async () => {
   const first = connect();
-  expect(await first.result).toEqual(PLACEHOLDER_FRAME);
-  expect(await connect().result).toEqual(PLACEHOLDER_FRAME);
+  expect(await first.result).toSatisfy(isJpeg);
+  expect(await connect().result).toSatisfy(isJpeg);
   expect(await connect().result).toBe(FailureCode.Busy);
 
   await app.get(ScenarioRunner).stop(await first.sessionId);
-  expect(await connect().result).toEqual(PLACEHOLDER_FRAME);
+  expect(await connect().result).toSatisfy(isJpeg);
 });
 
 it('gives each session its own id, separate from the socket id', async () => {
@@ -95,7 +97,7 @@ it('returns to the same session and context after a disconnect, even with no fre
   const returned = connect(sessionId);
 
   expect(await returned.sessionId).toBe(sessionId);
-  expect(await returned.result).toEqual(PLACEHOLDER_FRAME);
+  expect(await returned.result).toSatisfy(isJpeg);
   expect(await manager.get(sessionId)).toBe(context);
 });
 
@@ -126,4 +128,44 @@ it('disconnects the page when the server ends its session', async () => {
   await app.get(ScenarioRunner).stop(await sessionId);
 
   expect(await disconnected).toBe('io server disconnect');
+});
+
+it('sends each session a picture of its own page', async () => {
+  const first = connect();
+  const second = connect();
+
+  expect(await first.result).not.toEqual(await second.result);
+});
+
+it('shows what changed on the page while the user was away', async () => {
+  const first = connect();
+  const before = await first.result;
+  const sessionId = await first.sessionId;
+  const manager = app.get(BrowserContextManager);
+  const context = await manager.get(sessionId);
+  const page = context!.pages()[0]!;
+  const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
+
+  first.socket.disconnect();
+  await vi.waitFor(() => expect(leave).toHaveBeenCalledWith(sessionId));
+  await page.evaluate(() => (document.body.textContent = 'Changed while away'));
+  const after = await connect(sessionId).result;
+
+  expect(after).toSatisfy(isJpeg);
+  expect(after).not.toEqual(before);
+  expect(await manager.get(sessionId)).toBe(context);
+  expect(context!.pages()).toEqual([page]);
+  expect(await page.locator('body').innerText()).toBe('Changed while away');
+});
+
+it('keeps the session when its picture could not be taken', async () => {
+  vi.spyOn(app.get(ScreenshotService), 'take').mockRejectedValueOnce(new Error('no picture'));
+  const failed = connect();
+  const disconnected = new Promise((resolve) => failed.socket.on('disconnect', resolve));
+  const sessionId = await failed.sessionId;
+  await disconnected;
+
+  const returned = connect(sessionId);
+  expect(await returned.sessionId).toBe(sessionId);
+  expect(await returned.result).toSatisfy(isJpeg);
 });

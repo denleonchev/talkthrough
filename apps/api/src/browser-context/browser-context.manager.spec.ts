@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { chromium } from 'playwright';
+import { type Browser, chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from './browser-context.manager';
 
@@ -56,6 +56,7 @@ describe('session contexts', () => {
     const second = await manager.create('second');
 
     expect(first).not.toBe(second);
+    expect(first.pages()).toHaveLength(1);
     expect(await manager.get('first')).toBe(first);
     expect(await manager.get('second')).toBe(second);
     await expect(manager.create('first')).rejects.toThrow('already has');
@@ -111,6 +112,19 @@ describe('session contexts', () => {
     await manager.close('twice');
     expect(closed).toHaveBeenCalledTimes(1);
     await first;
+  });
+
+  it('closes the context when its page could not be opened', async () => {
+    const close = vi.fn(async () => undefined);
+    const newPage = vi.fn().mockRejectedValue(new Error('no page'));
+    const browser = { on: vi.fn(), version: () => '', newContext: async () => ({ newPage, close }) };
+    vi.spyOn(chromium, 'launch').mockResolvedValueOnce(browser as unknown as Browser);
+    const failing = new BrowserContextManager();
+    await failing.onModuleInit();
+
+    await expect(failing.create('failed')).rejects.toThrow('no page');
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(failing.get('failed')).toBeNull();
   });
 
   it('forgets a context that could not be created', async () => {

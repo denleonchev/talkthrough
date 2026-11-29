@@ -63,6 +63,12 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     if (!this.browser) throw new Error('Chromium is not running');
     const startedAt = Date.now();
     const context = await this.browser.newContext({ viewport: SCREEN_SIZE });
+    try {
+      await context.newPage();
+    } catch (error) {
+      await context.close();
+      throw error;
+    }
     this.logContext('Browser context created', sessionId, startedAt);
     return context;
   }
