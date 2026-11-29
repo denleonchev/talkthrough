@@ -11,11 +11,11 @@ const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
 };
 
 export function SessionScreen() {
-  const { status, label, frame } = useSession();
+  const { status, label } = useSession();
 
   return (
     <div className="screen" data-status={status}>
-      {status === 'live' && frame && <LiveScreen frame={frame} />}
+      <LiveScreen hidden={status !== 'live'} />
       <p role="status">{status === 'live' ? `Session ${label}` : MESSAGES[status]}</p>
     </div>
   );
