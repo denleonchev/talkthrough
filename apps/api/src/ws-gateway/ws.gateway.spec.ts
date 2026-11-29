@@ -13,7 +13,7 @@ import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { ScenarioRunner } from '../scenario/scenario.runner';
-import { ScreenshotService } from '../screenshot/screenshot.service';
+import { ScreencastService } from '../screencast/screencast.service';
 import { WsGatewayModule } from './ws-gateway.module';
 
 const isJpeg = (frame: unknown) => Buffer.isBuffer(frame) && frame.readUInt16BE(0) === 0xffd8;
@@ -23,7 +23,7 @@ type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 let app: INestApplication;
 let clients: ClientSocket[];
 
-const connect = (previousId?: string) => {
+const connect = (previousId?: string, { autoConfirm = true } = {}) => {
   const { port } = app.getHttpServer().address() as AddressInfo;
   const socket: ClientSocket = io(`http://127.0.0.1:${port}`, {
     path: SOCKET_PATH,
@@ -32,12 +32,19 @@ const connect = (previousId?: string) => {
     auth: { sessionId: previousId },
   });
   clients.push(socket);
+  const frames: Jpeg[] = [];
+  const confirms: (() => void)[] = [];
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
-    socket.on(SocketEvent.Frame, resolve);
+    socket.on(SocketEvent.Frame, (jpeg, confirm) => {
+      frames.push(jpeg);
+      if (autoConfirm) confirm();
+      else confirms.push(confirm);
+      resolve(jpeg);
+    });
     socket.on(SocketEvent.Failed, resolve);
   });
   const sessionId = new Promise<string>((resolve) => socket.on(SocketEvent.Session, resolve));
-  return { socket, result, sessionId };
+  return { socket, result, sessionId, frames, confirms };
 };
 
 beforeEach(async () => {
@@ -159,7 +166,7 @@ it('shows what changed on the page while the user was away', async () => {
 });
 
 it('keeps the session when its picture could not be taken', async () => {
-  vi.spyOn(app.get(ScreenshotService), 'take').mockRejectedValueOnce(new Error('no picture'));
+  vi.spyOn(app.get(ScreencastService), 'start').mockRejectedValueOnce(new Error('no picture'));
   const failed = connect();
   const disconnected = new Promise((resolve) => failed.socket.on('disconnect', resolve));
   const sessionId = await failed.sessionId;
@@ -168,4 +175,67 @@ it('keeps the session when its picture could not be taken', async () => {
   const returned = connect(sessionId);
   expect(await returned.sessionId).toBe(sessionId);
   expect(await returned.result).toSatisfy(isJpeg);
+});
+
+const repaint = async (sessionId: string) => {
+  const page = (await app.get(BrowserContextManager).getPage(sessionId))!;
+  for (const color of ['blue', 'green', 'black', 'white']) {
+    await page.evaluate((value) => (document.body.style.background = value), color);
+    await page.waitForTimeout(100);
+  }
+};
+
+it('pauses the stream until the page confirms the frames it was sent', async () => {
+  const { result, sessionId, frames, confirms, socket } = connect(undefined, { autoConfirm: false });
+  await result;
+  await repaint(await sessionId);
+  const held = frames.length;
+  await repaint(await sessionId);
+  expect(frames.length).toBe(held);
+
+  socket.on(SocketEvent.Frame, (_, confirm) => confirm());
+  for (const confirm of confirms) confirm();
+  await repaint(await sessionId);
+  expect(frames.length).toBeGreaterThan(held);
+});
+
+it('keeps sending frames when one could not be delivered', async () => {
+  const client = connect();
+  await client.result;
+  const onFrame = vi.fn().mockRejectedValue(new Error('not confirmed'));
+
+  const stop = await app.get(ScreencastService).start(await client.sessionId, onFrame);
+  await repaint(await client.sessionId);
+  expect(onFrame.mock.calls.length).toBeGreaterThan(3);
+
+  await stop();
+  onFrame.mockClear();
+  await repaint(await client.sessionId);
+  expect(onFrame).not.toHaveBeenCalled();
+});
+
+it('stops the screencast when the user disconnects', async () => {
+  const stop = vi.fn(async () => undefined);
+  const start = vi.spyOn(app.get(ScreencastService), 'start').mockResolvedValueOnce(stop);
+  const { socket } = connect();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+
+  socket.disconnect();
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+});
+
+it('stops the screencast if the user leaves while it is starting', async () => {
+  let finishStart!: () => void;
+  const stop = vi.fn(async () => undefined);
+  const start = vi
+    .spyOn(app.get(ScreencastService), 'start')
+    .mockReturnValueOnce(new Promise((resolve) => (finishStart = () => resolve(stop))));
+  const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
+  const { socket } = connect();
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+
+  socket.disconnect();
+  await vi.waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+  finishStart();
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
 });
