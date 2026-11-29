@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { ScenarioModule } from './scenario.module';
 import { ScenarioRunner } from './scenario.runner';
@@ -65,5 +65,52 @@ describe('ScenarioRunner', () => {
 
     await runner.stop('a');
     expect(await runner.start('c')).toBe(true);
+  });
+
+  describe('when the user leaves', () => {
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      await runner.start('a');
+      get.mockReturnValue(Promise.resolve());
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('keeps the session for 30 seconds, then ends it', async () => {
+      runner.leave('a');
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(close).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(close.mock.calls).toEqual([['a']]);
+    });
+
+    it('keeps the session if the user returns', async () => {
+      runner.leave('a');
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(runner.rejoin('a')).toBe(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(close).not.toHaveBeenCalled();
+    });
+
+    it('waits the full 30 seconds again after another leave', async () => {
+      runner.leave('a');
+      await vi.advanceTimersByTimeAsync(20_000);
+      runner.leave('a');
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(close).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('does not return to a session that is missing or closing', () => {
+    get.mockReturnValue(null);
+
+    expect(runner.rejoin('a')).toBe(false);
   });
 });

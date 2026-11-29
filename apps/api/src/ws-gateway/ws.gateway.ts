@@ -16,7 +16,7 @@ type SessionSocket = Socket<
   ClientToServerEvents,
   ServerToClientEvents,
   DefaultEventsMap,
-  { sessionId: string }
+  { sessionId: string; online: boolean }
 >;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
@@ -26,10 +26,19 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(private readonly scenarioRunner: ScenarioRunner) {}
 
   async handleConnection(socket: SessionSocket) {
-    const sessionId = randomUUID();
+    const previousId: unknown = socket.handshake.auth.sessionId;
+    const rejoinedId = typeof previousId === 'string' && this.scenarioRunner.rejoin(previousId) ? previousId : null;
+    const sessionId = rejoinedId ?? randomUUID();
     socket.data.sessionId = sessionId;
+    void socket.join(sessionId);
+    if (rejoinedId) {
+      const otherTabs = socket.to(sessionId);
+      otherTabs.emit(SocketEvent.Failed, FailureCode.Replaced);
+      otherTabs.disconnectSockets(true);
+    }
     try {
-      if (await this.scenarioRunner.start(sessionId)) {
+      if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
+        socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
         socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
         return;
@@ -42,6 +51,11 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   async handleDisconnect(socket: SessionSocket) {
-    await this.scenarioRunner.stop(socket.data.sessionId);
+    const { sessionId, online } = socket.data;
+    if (!online) {
+      await this.scenarioRunner.stop(sessionId);
+    } else if (!socket.nsp.adapter.rooms.has(sessionId)) {
+      this.scenarioRunner.leave(sessionId);
+    }
   }
 }

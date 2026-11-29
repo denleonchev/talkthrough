@@ -10,6 +10,7 @@ export const SocketEvent = {
 
 export const FailureCode = {
   Busy: 'busy',
+  Replaced: 'replaced',
 } as const;
 
 export type FailureCode = (typeof FailureCode)[keyof typeof FailureCode];

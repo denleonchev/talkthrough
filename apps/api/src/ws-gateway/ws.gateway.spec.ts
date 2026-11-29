@@ -11,6 +11,7 @@ import {
 } from '@talkthrough/shared';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { PLACEHOLDER_FRAME } from './placeholder-frame';
 import { WsGatewayModule } from './ws-gateway.module';
@@ -20,9 +21,14 @@ type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 let app: INestApplication;
 let clients: ClientSocket[];
 
-const connect = () => {
+const connect = (previousId?: string) => {
   const { port } = app.getHttpServer().address() as AddressInfo;
-  const socket: ClientSocket = io(`http://127.0.0.1:${port}`, { path: SOCKET_PATH, forceNew: true, reconnection: false });
+  const socket: ClientSocket = io(`http://127.0.0.1:${port}`, {
+    path: SOCKET_PATH,
+    forceNew: true,
+    reconnection: false,
+    auth: { sessionId: previousId },
+  });
   clients.push(socket);
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
     socket.on(SocketEvent.Frame, resolve);
@@ -50,8 +56,8 @@ it('sends a picture to two sessions and turns the third away until a slot is fre
   expect(await connect().result).toEqual(PLACEHOLDER_FRAME);
   expect(await connect().result).toBe(FailureCode.Busy);
 
-  first.socket.disconnect();
-  await expect.poll(() => connect().result).toEqual(PLACEHOLDER_FRAME);
+  await app.get(ScenarioRunner).stop(await first.sessionId);
+  expect(await connect().result).toEqual(PLACEHOLDER_FRAME);
 });
 
 it('gives each session its own id, separate from the socket id', async () => {
@@ -74,4 +80,41 @@ it('stops the session of a user who leaves while it is starting', async () => {
   socket.disconnect();
 
   await vi.waitFor(() => expect(stop).toHaveBeenCalledWith(start.mock.calls[0]![0]));
+});
+
+it('returns to the same session and context after a disconnect, even with no free slots', async () => {
+  const first = connect();
+  const sessionId = await first.sessionId;
+  await connect().result;
+  const manager = app.get(BrowserContextManager);
+  const context = await manager.get(sessionId);
+  const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
+
+  first.socket.disconnect();
+  await vi.waitFor(() => expect(leave).toHaveBeenCalledWith(sessionId));
+  const returned = connect(sessionId);
+
+  expect(await returned.sessionId).toBe(sessionId);
+  expect(await returned.result).toEqual(PLACEHOLDER_FRAME);
+  expect(await manager.get(sessionId)).toBe(context);
+});
+
+it('moves the session to the newest tab and keeps it when the old one disconnects', async () => {
+  const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
+  const oldTab = connect();
+  const sessionId = await oldTab.sessionId;
+  const failed = new Promise((resolve) => oldTab.socket.on(SocketEvent.Failed, resolve));
+  const disconnected = new Promise((resolve) => oldTab.socket.on('disconnect', resolve));
+
+  const newTab = connect(sessionId);
+
+  expect(await newTab.sessionId).toBe(sessionId);
+  expect(await failed).toBe(FailureCode.Replaced);
+  expect(await disconnected).toBe('io server disconnect');
+  expect(newTab.socket.connected).toBe(true);
+  expect(leave).not.toHaveBeenCalled();
+});
+
+it('gives a new id when the requested session does not exist', async () => {
+  expect(await connect('unknown').sessionId).not.toBe('unknown');
 });
