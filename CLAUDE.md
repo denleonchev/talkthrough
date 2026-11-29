@@ -42,6 +42,9 @@ Rationale in docs/adr/.
   - `## Acceptance` — checklist, including error/edge-case states; ticked off
     as the slice lands. One line per item.
   - `## Notes` — decisions worth recording, deferred work. Two sentences max.
+- Keep PRs small: one clear change, about 300 lines without lock and generated
+  files. Each PR must be verifiable on its own; when the parts it needs don't
+  exist yet, use a temporary stub and remove it once they do.
 - PRs: title in commit format, body always linking an issue with `Part of #N` —
   the slice it implements, or the slice it was done under for infra and process
   work. Never `Closes`: issues are closed by hand. Keep every section tight —

@@ -46,6 +46,7 @@ jobs:
         run: |
           docker compose up -d --no-build
           curl -fsS --retry 15 --retry-delay 1 --retry-all-errors http://localhost/api/health | grep -F '"status":"ok"'
+          curl -fsS 'http://localhost/api/socket.io/?EIO=4&transport=polling' | grep -F '"sid"'
           script=$(curl -fsS http://localhost/ | grep -oE '/assets/[^"]+\.js')
           curl -fsS -o /dev/null "http://localhost$script"
 

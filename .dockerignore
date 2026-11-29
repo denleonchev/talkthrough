@@ -4,6 +4,7 @@
 !package-lock.json
 !tsconfig.base.json
 !apps
+!packages
 !Caddyfile
 **/node_modules
 **/dist
