@@ -8,6 +8,7 @@ import { CrmService } from '../crm/crm.service';
 import { CrmLoggedInEvent } from './crm-logged-in.event';
 import { ScenarioModule } from './scenario.module';
 import { ScenarioRunner } from './scenario.runner';
+import { SessionEndedEvent } from './session-ended.event';
 
 describe('ScenarioRunner', () => {
   const get = vi.fn<(sessionId: string) => Promise<void> | null>();
@@ -16,7 +17,7 @@ describe('ScenarioRunner', () => {
   const openCrm = vi.fn<(sessionId: string) => Promise<void>>();
   const logIn = vi.fn<(sessionId: string) => Promise<void>>();
   const onLoggedIn = vi.fn<(event: CrmLoggedInEvent) => void>();
-  const onEnded = vi.fn<(event: { sessionId: string; failure?: FailureCode }) => void>();
+  const onEnded = vi.fn<(event: SessionEndedEvent) => void>();
   let moduleRef: TestingModule;
   let eventEmitter: EventEmitter2;
   let runner: ScenarioRunner;
@@ -38,7 +39,7 @@ describe('ScenarioRunner', () => {
     eventEmitter = moduleRef.get(EventEmitter2);
     await moduleRef.init();
     onEnded.mockReset();
-    runner.sessionEnded.subscribe(onEnded);
+    eventEmitter.on(SessionEndedEvent.eventName, onEnded);
     onLoggedIn.mockReset();
     eventEmitter.on(CrmLoggedInEvent.eventName, onLoggedIn);
   });

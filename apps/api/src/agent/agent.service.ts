@@ -1,31 +1,31 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { type Chat, MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
 import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
-import { ScenarioRunner } from '../scenario/scenario.runner';
+import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { ChatUpdatedEvent } from './chat-updated.event';
 import { ConversationRepository } from './conversation.repository';
 
 const STUB_REPLY_DELAY_MS = 500;
 
 @Injectable()
-export class AgentService implements OnModuleInit {
+export class AgentService {
   constructor(
-    private readonly scenarioRunner: ScenarioRunner,
     private readonly conversationRepository: ConversationRepository,
     private readonly eventEmitter: EventEmitter2,
   ) {}
-
-  onModuleInit() {
-    this.scenarioRunner.sessionEnded.subscribe(({ sessionId }) => this.conversationRepository.remove(sessionId));
-  }
 
   @OnEvent(CrmLoggedInEvent.eventName)
   createChat({ sessionId }: CrmLoggedInEvent) {
     const chat: Chat = { messages: [], isReplying: false };
     this.conversationRepository.add(sessionId, chat);
     this.eventEmitter.emit(ChatUpdatedEvent.eventName, new ChatUpdatedEvent(sessionId, chat));
+  }
+
+  @OnEvent(SessionEndedEvent.eventName)
+  deleteChat({ sessionId }: SessionEndedEvent) {
+    this.conversationRepository.remove(sessionId);
   }
 
   getChat(sessionId: string): Chat | null {
