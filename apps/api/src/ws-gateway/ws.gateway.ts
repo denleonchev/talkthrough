@@ -8,6 +8,7 @@ import {
 } from '@talkthrough/shared';
 import type { Socket } from 'socket.io';
 import { SessionsService } from '../sessions/sessions.service';
+import { PLACEHOLDER_FRAME } from './placeholder-frame';
 
 type SessionSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
@@ -17,7 +18,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   handleConnection(socket: SessionSocket) {
     if (this.sessionsService.start(socket.id)) {
-      socket.emit(SocketEvent.Ready);
+      socket.emit(SocketEvent.Frame, PLACEHOLDER_FRAME);
       return;
     }
     socket.emit(SocketEvent.Failed, FailureCode.Busy);

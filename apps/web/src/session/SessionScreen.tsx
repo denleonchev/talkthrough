@@ -1,4 +1,5 @@
 import { FailureCode } from '@talkthrough/shared';
+import { LiveScreen } from './LiveScreen';
 import { type SessionStatus, useSession } from './useSession';
 import './SessionScreen.css';
 
@@ -9,11 +10,12 @@ const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
 };
 
 export function SessionScreen() {
-  const { status, label } = useSession();
+  const { status, label, frame } = useSession();
 
   return (
     <div className="screen" data-status={status}>
-      <p role="status">{status === 'live' ? `Connected, session ${label}` : MESSAGES[status]}</p>
+      {status === 'live' && frame && <LiveScreen frame={frame} />}
+      <p role="status">{status === 'live' ? `Session ${label}` : MESSAGES[status]}</p>
     </div>
   );
 }

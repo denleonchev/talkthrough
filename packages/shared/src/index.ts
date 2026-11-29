@@ -3,7 +3,7 @@ export const SOCKET_PATH = '/api/socket.io';
 export const SCREEN_SIZE = { width: 960, height: 600 };
 
 export const SocketEvent = {
-  Ready: 'ready',
+  Frame: 'frame',
   Failed: 'failed',
 } as const;
 
@@ -13,8 +13,10 @@ export const FailureCode = {
 
 export type FailureCode = (typeof FailureCode)[keyof typeof FailureCode];
 
+export type Jpeg = ArrayBuffer | Uint8Array<ArrayBuffer>;
+
 export interface ServerToClientEvents {
-  [SocketEvent.Ready]: () => void;
+  [SocketEvent.Frame]: (jpeg: Jpeg) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
 }
 
