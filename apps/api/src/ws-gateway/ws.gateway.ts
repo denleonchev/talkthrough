@@ -7,16 +7,16 @@ import {
   SocketEvent,
 } from '@talkthrough/shared';
 import type { Socket } from 'socket.io';
-import { SessionManager } from './session-manager.service';
+import { SessionsService } from '../sessions/sessions.service';
 
 type SessionSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
-export class SessionsGateway implements OnGatewayConnection, OnGatewayDisconnect {
-  constructor(private readonly sessionManager: SessionManager) {}
+export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  constructor(private readonly sessionsService: SessionsService) {}
 
   handleConnection(socket: SessionSocket) {
-    if (this.sessionManager.start(socket.id)) {
+    if (this.sessionsService.start(socket.id)) {
       socket.emit(SocketEvent.Ready);
       return;
     }
@@ -25,6 +25,6 @@ export class SessionsGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   handleDisconnect(socket: SessionSocket) {
-    this.sessionManager.end(socket.id);
+    this.sessionsService.end(socket.id);
   }
 }

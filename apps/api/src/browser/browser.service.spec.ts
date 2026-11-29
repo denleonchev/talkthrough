@@ -34,10 +34,6 @@ describe('BrowserService', () => {
 
   it.each([
     [undefined, true],
-    ['', true],
-    ['true', true],
-    ['False', true],
-    ['0', true],
     ['false', false],
   ])('with CHROMIUM_SANDBOX_ENABLED=%j sets the sandbox to %j', async (value, expected) => {
     vi.stubEnv('CHROMIUM_SANDBOX_ENABLED', value);

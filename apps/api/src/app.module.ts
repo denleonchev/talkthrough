@@ -1,12 +1,14 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
-import { BrowserService } from './browser/browser.service';
-import { HealthController } from './health/health.controller';
-import { SessionsModule } from './sessions/sessions.module';
+import { BrowserModule } from './browser/browser.module';
+import { HealthModule } from './health/health.module';
+import { WsGatewayModule } from './ws-gateway/ws-gateway.module';
 
 @Module({
   imports: [
-    SessionsModule,
+    BrowserModule,
+    HealthModule,
+    WsGatewayModule,
     LoggerModule.forRoot({
       pinoHttp: {
         redact: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
@@ -15,7 +17,5 @@ import { SessionsModule } from './sessions/sessions.module';
       },
     }),
   ],
-  controllers: [HealthController],
-  providers: [BrowserService],
 })
 export class AppModule {}

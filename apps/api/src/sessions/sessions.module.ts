@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { SessionManager } from './session-manager.service';
-import { SessionsGateway } from './sessions.gateway';
+import { SessionsRepository } from './sessions.repository';
+import { SessionsService } from './sessions.service';
 
-@Module({ providers: [SessionManager, SessionsGateway] })
+@Module({ providers: [SessionsRepository, SessionsService], exports: [SessionsService] })
 export class SessionsModule {}
