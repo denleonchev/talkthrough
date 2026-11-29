@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import type { INestApplication } from '@nestjs/common';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import {
   type Chat,
@@ -36,8 +37,8 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
     auth: { sessionId: previousId },
   });
   clients.push(socket);
-  const chats: Chat[] = [];
-  socket.on(SocketEvent.Chat, (chat) => chats.push(chat));
+  const chats: (Chat | null)[] = [];
+  socket.on(SocketEvent.ChatUpdated, (chat) => chats.push(chat));
   const frames: Jpeg[] = [];
   const confirms: (() => void)[] = [];
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
@@ -55,7 +56,9 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
 
 beforeEach(async () => {
   clients = [];
-  const moduleRef = await Test.createTestingModule({ imports: [WsGatewayModule] }).compile();
+  const moduleRef = await Test.createTestingModule({
+    imports: [EventEmitterModule.forRoot(), WsGatewayModule],
+  }).compile();
   vi.spyOn(moduleRef.get(CrmService), 'open').mockImplementation(async (sessionId) => {
     const page = await moduleRef.get(BrowserContextManager).getPage(sessionId);
     await page!.setContent(`<h1>${sessionId}</h1>`);
@@ -299,18 +302,36 @@ describe('chat', () => {
   it('sends every change only to the page of the session', async () => {
     const first = connect();
     const second = connect();
-    await Promise.all([first.sessionId, second.sessionId]);
+    await vi.waitFor(() => expect([first.chats, second.chats]).toEqual([[null, empty], [null, empty]]));
 
     first.socket.emit(SocketEvent.Message, 'Hello');
 
-    await vi.waitFor(() => expect(first.chats).toEqual([empty, hello, replied]), { timeout: 2_000 });
-    expect(second.chats).toEqual([empty]);
+    await vi.waitFor(() => expect(first.chats).toEqual([null, empty, hello, replied]), { timeout: 2_000 });
+    expect(second.chats).toEqual([null, empty]);
+  });
+
+  it('opens the chat after the login, even if the page reloads during it', async () => {
+    let finishLogin!: () => void;
+    logIn.mockReturnValueOnce(new Promise((resolve) => (finishLogin = resolve)));
+    const first = connect();
+    const sessionId = await first.sessionId;
+    await vi.waitFor(() => expect(logIn).toHaveBeenCalledWith(sessionId));
+    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
+    first.socket.emit(SocketEvent.Message, 'Too early');
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(sessionId, 'Too early'));
+
+    const returned = connect(sessionId);
+    await vi.waitFor(() => expect(returned.chats).toEqual([null]));
+    finishLogin();
+
+    await vi.waitFor(() => expect(returned.chats).toEqual([null, empty]));
   });
 
   it('keeps the chat for the page that returns, even if the reply came while the user was away', async () => {
     const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
     const first = connect();
     const sessionId = await first.sessionId;
+    await vi.waitFor(() => expect(first.chats).toContainEqual(empty));
     first.socket.emit(SocketEvent.Message, 'Hello');
     await vi.waitFor(() => expect(first.chats).toContainEqual(hello));
     first.socket.disconnect();
@@ -325,12 +346,13 @@ describe('chat', () => {
   it('deletes the chat when the session ends', async () => {
     const { socket, sessionId, chats } = connect();
     const id = await sessionId;
+    await vi.waitFor(() => expect(chats).toContainEqual(empty));
     socket.emit(SocketEvent.Message, 'Hello');
     await vi.waitFor(() => expect(chats).toContainEqual(hello));
 
     await app.get(ScenarioRunner).stop(id);
 
-    expect(app.get(AgentService).getChat(id)).toEqual(empty);
+    expect(app.get(AgentService).getChat(id)).toBeNull();
   });
 
   it.each([undefined, null, 42, { text: 'Hello' }, ['Hello']])('refuses anything but a text (%#)', async (message) => {

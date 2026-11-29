@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import {
   ConnectedSocket,
   MessageBody,
@@ -8,6 +9,7 @@ import {
   type OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
+  WebSocketServer,
 } from '@nestjs/websockets';
 import {
   type ClientToServerEvents,
@@ -18,6 +20,7 @@ import {
 } from '@talkthrough/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { AgentService } from '../agent/agent.service';
+import { ChatUpdatedEvent } from '../agent/chat-updated.event';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
 
@@ -32,6 +35,8 @@ type SessionSocket = Socket<
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
 export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
+  @WebSocketServer()
+  private readonly server!: Server<ClientToServerEvents, ServerToClientEvents>;
   private readonly logger = new Logger(WsGateway.name);
 
   constructor(
@@ -45,9 +50,11 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (failure) server.to(sessionId).emit(SocketEvent.Failed, failure);
       server.in(sessionId).disconnectSockets(true);
     });
-    this.agentService.chatChanged.subscribe(({ sessionId, chat }) => {
-      server.to(sessionId).emit(SocketEvent.Chat, chat);
-    });
+  }
+
+  @OnEvent(ChatUpdatedEvent.eventName)
+  sendChat({ sessionId, chat }: ChatUpdatedEvent) {
+    this.server.to(sessionId).emit(SocketEvent.ChatUpdated, chat);
   }
 
   async handleConnection(socket: SessionSocket) {
@@ -65,7 +72,7 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
-        socket.emit(SocketEvent.Chat, this.agentService.getChat(sessionId));
+        socket.emit(SocketEvent.ChatUpdated, this.agentService.getChat(sessionId));
         try {
           await this.startScreencast(socket);
         } finally {

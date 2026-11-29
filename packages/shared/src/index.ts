@@ -8,7 +8,7 @@ export const SocketEvent = {
   Session: 'session',
   Frame: 'frame',
   Failed: 'failed',
-  Chat: 'chat',
+  ChatUpdated: 'chat-updated',
   Message: 'message',
 } as const;
 
@@ -38,7 +38,7 @@ export interface ServerToClientEvents {
   [SocketEvent.Session]: (sessionId: string) => void;
   [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
-  [SocketEvent.Chat]: (chat: Chat) => void;
+  [SocketEvent.ChatUpdated]: (chat: Chat | null) => void;
 }
 
 export interface ClientToServerEvents {
