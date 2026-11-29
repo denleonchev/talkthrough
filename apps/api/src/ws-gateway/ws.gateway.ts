@@ -15,7 +15,9 @@ import {
 } from '@talkthrough/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import { ScenarioRunner } from '../scenario/scenario.runner';
-import { ScreenshotService } from '../screenshot/screenshot.service';
+import { ScreencastService } from '../screencast/screencast.service';
+
+const FRAME_CONFIRM_TIMEOUT_MS = 5_000;
 
 type SessionSocket = Socket<
   ClientToServerEvents,
@@ -30,7 +32,7 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
 
   constructor(
     private readonly scenarioRunner: ScenarioRunner,
-    private readonly screenshotService: ScreenshotService,
+    private readonly screencastService: ScreencastService,
   ) {}
 
   afterInit(server: Server) {
@@ -54,7 +56,11 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
       if (rejoinedId || (await this.scenarioRunner.start(sessionId))) {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
-        socket.emit(SocketEvent.Frame, await this.screenshotService.take(sessionId));
+        const stopScreencast = await this.screencastService.start(sessionId, (jpeg) =>
+          socket.timeout(FRAME_CONFIRM_TIMEOUT_MS).emitWithAck(SocketEvent.Frame, jpeg),
+        );
+        if (socket.connected) socket.once('disconnect', stopScreencast);
+        else await stopScreencast();
         return;
       }
       socket.emit(SocketEvent.Failed, FailureCode.Busy);

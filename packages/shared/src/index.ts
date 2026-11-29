@@ -19,7 +19,7 @@ export type Jpeg = ArrayBuffer | Uint8Array<ArrayBuffer>;
 
 export interface ServerToClientEvents {
   [SocketEvent.Session]: (sessionId: string) => void;
-  [SocketEvent.Frame]: (jpeg: Jpeg) => void;
+  [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
 }
 
