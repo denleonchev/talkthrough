@@ -118,3 +118,12 @@ it('moves the session to the newest tab and keeps it when the old one disconnect
 it('gives a new id when the requested session does not exist', async () => {
   expect(await connect('unknown').sessionId).not.toBe('unknown');
 });
+
+it('disconnects the page when the server ends its session', async () => {
+  const { socket, sessionId } = connect();
+  const disconnected = new Promise((resolve) => socket.on('disconnect', resolve));
+
+  await app.get(ScenarioRunner).stop(await sessionId);
+
+  expect(await disconnected).toBe('io server disconnect');
+});
