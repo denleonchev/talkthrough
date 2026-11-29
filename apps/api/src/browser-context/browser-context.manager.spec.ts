@@ -61,9 +61,36 @@ describe('session contexts', () => {
     await expect(manager.create('first')).rejects.toThrow('already has');
 
     await manager.close('first');
-    await expect(manager.get('first')).rejects.toThrow('has no browser context');
+    expect(manager.get('first')).toBeNull();
     expect(await manager.get('second')).toBe(second);
     await expect(second.newPage()).resolves.toBeDefined();
+  });
+
+  it('returns a context that is still being created', async () => {
+    const creating = manager.create('same');
+
+    expect(await manager.get('same')).toBe(await creating);
+  });
+
+  it('creates a new context only after the old one has closed', async () => {
+    const old = await manager.create('returning');
+    const closeOld = old.close.bind(old);
+    let allowClose!: () => void;
+    const closeAllowed = new Promise<void>((resolve) => (allowClose = resolve));
+    vi.spyOn(old, 'close').mockImplementation(() => closeAllowed.then(() => closeOld()));
+    const created = vi.fn();
+
+    const closing = manager.close('returning');
+    expect(manager.get('returning')).toBeNull();
+    const next = manager.create('returning');
+    void next.then(created);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(created).not.toHaveBeenCalled();
+
+    allowClose();
+    await closing;
+    expect(await next).not.toBe(old);
+    expect(await manager.get('returning')).toBe(await next);
   });
 
   it('closes a context that was still being created', async () => {
@@ -72,7 +99,7 @@ describe('session contexts', () => {
     await manager.close('leaving');
 
     await expect((await creating).newPage()).rejects.toThrow('closed');
-    await expect(manager.get('leaving')).rejects.toThrow('has no browser context');
+    expect(manager.get('leaving')).toBeNull();
   });
 
   it('makes every close call wait until the context has closed', async () => {
@@ -90,6 +117,6 @@ describe('session contexts', () => {
     const stopped = new BrowserContextManager();
 
     await expect(stopped.create('failed')).rejects.toThrow('Chromium is not running');
-    await expect(stopped.create('failed')).rejects.toThrow('Chromium is not running');
+    expect(stopped.get('failed')).toBeNull();
   });
 });

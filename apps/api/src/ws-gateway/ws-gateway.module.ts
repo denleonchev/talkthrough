@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { SessionsModule } from '../sessions/sessions.module';
+import { ScenarioModule } from '../scenario/scenario.module';
 import { WsGateway } from './ws.gateway';
 
-@Module({ imports: [SessionsModule], providers: [WsGateway] })
+@Module({ imports: [ScenarioModule], providers: [WsGateway] })
 export class WsGatewayModule {}

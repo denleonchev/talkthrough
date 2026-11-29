@@ -32,21 +32,18 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     await this.browser?.close();
   }
 
-  async create(sessionId: string): Promise<BrowserContext> {
-    if (this.sessionContexts.has(sessionId)) {
-      throw new Error(`Session ${sessionId} already has a browser context`);
-    }
-    const context = this.newContext();
-    this.sessionContexts.set(sessionId, { context });
-    context.catch(() => this.sessionContexts.delete(sessionId));
-    return context;
+  get(sessionId: string): Promise<BrowserContext> | null {
+    const sessionContext = this.sessionContexts.get(sessionId);
+    return sessionContext && !sessionContext.closing ? sessionContext.context : null;
   }
 
-  async get(sessionId: string): Promise<BrowserContext> {
-    const sessionContext = this.sessionContexts.get(sessionId);
-    if (!sessionContext || sessionContext.closing) {
-      throw new Error(`Session ${sessionId} has no browser context`);
-    }
+  async create(sessionId: string): Promise<BrowserContext> {
+    if (this.get(sessionId)) throw new Error(`Session ${sessionId} already has a browser context`);
+
+    const previousClosing = this.sessionContexts.get(sessionId)?.closing;
+    const sessionContext: SessionContext = { context: this.newContext(sessionId, previousClosing) };
+    this.sessionContexts.set(sessionId, sessionContext);
+    sessionContext.context.catch(() => this.forget(sessionId, sessionContext));
     return sessionContext.context;
   }
 
@@ -61,17 +58,32 @@ export class BrowserContextManager implements OnModuleInit, OnApplicationShutdow
     return this.browser?.isConnected() ?? false;
   }
 
-  private async newContext() {
+  private async newContext(sessionId: string, previousClosing?: Promise<void>) {
+    await previousClosing?.catch(() => undefined);
     if (!this.browser) throw new Error('Chromium is not running');
-    return this.browser.newContext({ viewport: SCREEN_SIZE });
+    const startedAt = Date.now();
+    const context = await this.browser.newContext({ viewport: SCREEN_SIZE });
+    this.logContext('Browser context created', sessionId, startedAt);
+    return context;
   }
 
-  private async closeContext(sessionId: string, { context }: SessionContext) {
+  private async closeContext(sessionId: string, sessionContext: SessionContext) {
+    const startedAt = Date.now();
     try {
-      const created = await context.catch(() => undefined);
-      await created?.close();
+      const created = await sessionContext.context.catch(() => undefined);
+      if (!created) return;
+      await created.close();
     } finally {
-      this.sessionContexts.delete(sessionId);
+      this.forget(sessionId, sessionContext);
     }
+    this.logContext('Browser context closed', sessionId, startedAt);
+  }
+
+  private forget(sessionId: string, sessionContext: SessionContext) {
+    if (this.sessionContexts.get(sessionId) === sessionContext) this.sessionContexts.delete(sessionId);
+  }
+
+  private logContext(message: string, sessionId: string, startedAt: number) {
+    this.logger.log({ sessionId, openContexts: this.sessionContexts.size, ms: Date.now() - startedAt }, message);
   }
 }
