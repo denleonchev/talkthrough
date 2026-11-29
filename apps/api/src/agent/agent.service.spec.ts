@@ -1,19 +1,26 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
+import type { SessionsService } from '../sessions/sessions.service';
 import { AgentService } from './agent.service';
 import { ChatUpdatedEvent } from './chat-updated.event';
 import { ConversationRepository } from './conversation.repository';
 
 describe('AgentService', () => {
+  let recordActivity: Mock<(sessionId: string) => void>;
   let eventEmitter: EventEmitter2;
   let agent: AgentService;
 
   beforeEach(() => {
+    recordActivity = vi.fn();
     eventEmitter = new EventEmitter2();
-    agent = new AgentService(new ConversationRepository(), eventEmitter);
+    agent = new AgentService(
+      { recordActivity } as unknown as SessionsService,
+      new ConversationRepository(),
+      eventEmitter,
+    );
     agent.createChat(new CrmLoggedInEvent('a'));
     agent.createChat(new CrmLoggedInEvent('b'));
   });
@@ -64,6 +71,25 @@ describe('AgentService', () => {
 
     expect(agent.getChat('a')?.messages).toEqual([{ author: 'user', text: 'First' }]);
     expect(agent.getChat('b')?.messages).toHaveLength(1);
+  });
+
+  it('records activity for each accepted message and each reply', async () => {
+    agent.receiveMessage('a', 'Hello');
+    expect(recordActivity.mock.calls).toEqual([['a']]);
+
+    await vi.waitFor(() => expect(agent.getChat('a')?.isReplying).toBe(false), { timeout: 2_000 });
+    expect(recordActivity.mock.calls).toEqual([['a'], ['a']]);
+  });
+
+  it('does not record activity for refused messages', () => {
+    agent.receiveMessage('c', 'Too early');
+    agent.receiveMessage('a', ' ');
+    agent.receiveMessage('a', 'x'.repeat(MESSAGE_MAX_LENGTH + 1));
+    expect(recordActivity).not.toHaveBeenCalled();
+
+    agent.receiveMessage('a', 'First');
+    agent.receiveMessage('a', 'Second');
+    expect(recordActivity).toHaveBeenCalledTimes(1);
   });
 
   it('deletes the chat when its session ends and drops the late reply', async () => {

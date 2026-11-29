@@ -46,6 +46,11 @@ export class SessionsService {
     session.lastActivityAt = Date.now();
   }
 
+  recordActivity(id: string) {
+    const session = this.sessionsRepository.get(id);
+    if (session) session.lastActivityAt = Date.now();
+  }
+
   end(id: string) {
     if (!this.sessionsRepository.remove(id)) return;
     this.logger.log(`Session ${id} ended, ${this.sessionsRepository.count()}/${this.maxSessions} in use`);

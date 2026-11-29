@@ -67,6 +67,27 @@ describe('SessionsService', () => {
 
     expect(service.replaceAbandoned('new')).toBeNull();
   });
+
+  it('does not count a session as idle until 2 minutes after its last activity', () => {
+    vi.advanceTimersByTime(MINUTE);
+    service.recordActivity('first');
+    vi.advanceTimersByTime(MINUTE + SECOND);
+    expect(service.replaceAbandoned('new')).toBe('second');
+
+    vi.advanceTimersByTime(MINUTE - SECOND);
+    expect(service.replaceAbandoned('newer')).toBeNull();
+
+    vi.advanceTimersByTime(1);
+    expect(service.replaceAbandoned('newer')).toBe('first');
+  });
+
+  it('does not bring back an ended session when its activity is recorded', () => {
+    service.end('first');
+
+    service.recordActivity('first');
+
+    expect(service.isActive('first')).toBe(false);
+  });
 });
 
 describe('MAX_SESSIONS', () => {
