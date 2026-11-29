@@ -35,8 +35,9 @@ export class WsGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayD
     private readonly screencastService: ScreencastService,
   ) {}
 
-  afterInit(server: Server) {
-    this.scenarioRunner.sessionEnded.subscribe((sessionId) => {
+  afterInit(server: Server<ClientToServerEvents, ServerToClientEvents>) {
+    this.scenarioRunner.sessionEnded.subscribe(({ sessionId, failure }) => {
+      if (failure) server.to(sessionId).emit(SocketEvent.Failed, failure);
       server.in(sessionId).disconnectSockets(true);
     });
   }

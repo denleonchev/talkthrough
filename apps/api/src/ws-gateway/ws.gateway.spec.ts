@@ -158,6 +158,31 @@ it('disconnects the page when the server ends its session', async () => {
   expect(await disconnected).toBe('io server disconnect');
 });
 
+it('tells the page why its session could not start', async () => {
+  vi.mocked(app.get(CrmService).open).mockRejectedValueOnce(new Error('no CRM'));
+  const { socket, result } = connect();
+  const disconnected = new Promise((resolve) => socket.on('disconnect', resolve));
+
+  expect(await result).toBe(FailureCode.CrmUnavailable);
+  expect(await disconnected).toBe('io server disconnect');
+});
+
+it('tells only the page of the session that its login failed', async () => {
+  const other = connect();
+  await other.result;
+  const otherFailed = vi.fn();
+  other.socket.on(SocketEvent.Failed, otherFailed);
+  logIn.mockRejectedValueOnce(new Error('no login'));
+  const { socket } = connect();
+  const failed = new Promise((resolve) => socket.on(SocketEvent.Failed, resolve));
+  const disconnected = new Promise((resolve) => socket.on('disconnect', resolve));
+
+  expect(await failed).toBe(FailureCode.LoginFailed);
+  expect(await disconnected).toBe('io server disconnect');
+  expect(otherFailed).not.toHaveBeenCalled();
+  expect(other.socket.connected).toBe(true);
+});
+
 it('sends each session a picture of its own page', async () => {
   const first = connect();
   const second = connect();
