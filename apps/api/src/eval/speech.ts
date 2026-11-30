@@ -65,6 +65,7 @@ async function recordSpeech(text: string): Promise<Buffer> {
       onUserTranscript: () => undefined,
       onAgentTranscript: () => undefined,
       onInterrupted: () => undefined,
+      onReplyGenerated: () => undefined,
       onTurnCompleted: () => undefined,
       onToolCalled: () => undefined,
       onToolCallsCancelled: () => undefined,

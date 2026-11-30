@@ -122,6 +122,9 @@ export class VoiceService {
     let previousTool = Promise.resolve();
     let currentAuthor: ChatMessage['author'] | null = null;
     let heardText = '';
+    let heldText = '';
+    let heldAudio: Buffer<ArrayBuffer>[] = [];
+    let isReplyShown = false;
 
     const logHeardText = () => {
       const text = heardText.trim();
@@ -135,6 +138,25 @@ export class VoiceService {
       if (author === currentAuthor) this.agentService.appendToLastMessage(sessionId, text);
       else this.agentService.addMessage(sessionId, { author, text });
       currentAuthor = author;
+    };
+
+    const sendAudio = (pcm: Buffer<ArrayBuffer>) => {
+      if (!this.isCurrent(sessionId, connection)) return;
+      const chunk: AudioChunk = { pcm, sampleRate: AGENT_SAMPLE_RATE };
+      this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
+    };
+
+    const dropHeldReply = () => {
+      heldText = '';
+      heldAudio = [];
+    };
+
+    const showHeldReply = () => {
+      const text = heldText;
+      const audio = heldAudio;
+      dropHeldReply();
+      if (text) addTranscript('agent', text);
+      audio.forEach(sendAudio);
     };
 
     const runTool = async (call: GeminiLiveToolCall) => {
@@ -156,9 +178,8 @@ export class VoiceService {
 
     return {
       onAgentAudio: (pcm) => {
-        if (!this.isCurrent(sessionId, connection)) return;
-        const chunk: AudioChunk = { pcm, sampleRate: AGENT_SAMPLE_RATE };
-        this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
+        if (isReplyShown) sendAudio(pcm);
+        else heldAudio.push(pcm);
       },
       onUserTranscript: (text) => {
         this.sessionsService.recordActivity(sessionId);
@@ -167,20 +188,31 @@ export class VoiceService {
       },
       onAgentTranscript: (text) => {
         logHeardText();
-        addTranscript('agent', text);
+        if (isReplyShown) addTranscript('agent', text);
+        else heldText += text;
       },
       onInterrupted: () => {
+        dropHeldReply();
+        isReplyShown = false;
         if (!this.isCurrent(sessionId, connection)) return;
         this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Interrupted });
         this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
       },
+      onReplyGenerated: () => {
+        showHeldReply();
+        isReplyShown = true;
+      },
       onTurnCompleted: () => {
         logHeardText();
+        showHeldReply();
+        isReplyShown = false;
         currentAuthor = null;
       },
       onToolCalled: (call) => {
         if (!this.isCurrent(sessionId, connection)) return;
         logHeardText();
+        showHeldReply();
+        isReplyShown = false;
         this.sessionLogService.addEntry(sessionId, {
           kind: SessionLogKind.Decided,
           tool: call.name,

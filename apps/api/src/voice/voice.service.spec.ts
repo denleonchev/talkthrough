@@ -115,6 +115,7 @@ describe('VoiceService', () => {
     const handlers = await startVoice();
 
     handlers.onAgentAudio(Buffer.from([3, 4]));
+    handlers.onReplyGenerated();
     expect(onAgentAudio.mock.calls).toEqual([
       [{ sessionId: 'a', chunk: { pcm: Buffer.from([3, 4]), sampleRate: 24_000 } }],
     ]);
@@ -133,16 +134,93 @@ describe('VoiceService', () => {
     handlers.onAgentTranscript('!');
     handlers.onTurnCompleted();
     handlers.onAgentTranscript('The contact is saved.');
+    handlers.onReplyGenerated();
 
     expect(addMessage.mock.calls).toEqual([
       ['a', { author: 'user', text: 'Hello' }],
-      ['a', { author: 'agent', text: 'Hi' }],
+      ['a', { author: 'agent', text: 'Hi!' }],
       ['a', { author: 'agent', text: 'The contact is saved.' }],
     ]);
-    expect(appendToLastMessage.mock.calls).toEqual([
-      ['a', ' there'],
-      ['a', '!'],
-    ]);
+    expect(appendToLastMessage.mock.calls).toEqual([['a', ' there']]);
+  });
+
+  describe('showing the text before the audio', () => {
+    const getAudio = () => onAgentAudio.mock.calls.map(([{ chunk: { pcm } }]) => [...(pcm as Buffer)]);
+
+    it('holds a reply until it is generated, then shows all its text before its audio', async () => {
+      const handlers = await startVoice();
+      const order: string[] = [];
+      addMessage.mockImplementation((_, { text }) => void order.push(text));
+      onAgentAudio.mockImplementation(() => void order.push('audio'));
+
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      handlers.onAgentTranscript('The form');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      handlers.onAgentTranscript(' is open.');
+      expect(order).toEqual([]);
+
+      handlers.onReplyGenerated();
+      expect(order).toEqual(['The form is open.', 'audio', 'audio']);
+      expect(getAudio()).toEqual([
+        [1, 2],
+        [3, 4],
+      ]);
+    });
+
+    it('passes on late text and audio at once, then holds the next reply', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Hi');
+      handlers.onReplyGenerated();
+
+      handlers.onAgentTranscript('!');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      expect(appendToLastMessage.mock.calls).toEqual([['a', '!']]);
+      expect(getAudio()).toEqual([[1, 2]]);
+
+      handlers.onTurnCompleted();
+      handlers.onAgentTranscript('Next');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      expect(addMessage).toHaveBeenCalledTimes(1);
+      expect(getAudio()).toEqual([[1, 2]]);
+    });
+
+    it('drops a reply that is interrupted before it is shown', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('The form');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+
+      handlers.onInterrupted();
+      handlers.onTurnCompleted();
+      expect(addMessage).not.toHaveBeenCalled();
+      expect(onAgentAudio).not.toHaveBeenCalled();
+
+      handlers.onAgentTranscript('Yes?');
+      handlers.onReplyGenerated();
+      expect(addMessage.mock.calls).toEqual([['a', { author: 'agent', text: 'Yes?' }]]);
+    });
+
+    it('shows what the agent said before a tool call, then holds the rest', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('One moment.');
+      handlers.onToolCalled({ id: '1', name: 'open_form', args: {} });
+      expect(addMessage).toHaveBeenCalledTimes(1);
+
+      handlers.onAgentTranscript(' Done.');
+      expect(appendToLastMessage).not.toHaveBeenCalled();
+      handlers.onTurnCompleted();
+      expect(appendToLastMessage.mock.calls).toEqual([['a', ' Done.']]);
+    });
+
+    it('shows nothing after the session ends', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Hi');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      voice.closeConnection(new SessionEndedEvent('a'));
+      handlers.onReplyGenerated();
+
+      expect(addMessage).not.toHaveBeenCalled();
+      expect(onAgentAudio).not.toHaveBeenCalled();
+    });
   });
 
   it('drops late transcripts after the session ends', async () => {
