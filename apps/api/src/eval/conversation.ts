@@ -111,12 +111,16 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   let closeReason: string | null = null;
   let runningTools = 0;
   let replyEndsAt = 0;
+  let replyExpectedSince = 0;
   const toolsService = moduleRef.get(AgentToolsService);
   const runTool = toolsService.runTool.bind(toolsService);
-  vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args) => {
+  vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args, announce) => {
     toolCalls.push({ phrase: currentPhrase, name, args });
     runningTools++;
-    return runTool(sessionId, name, args).finally(() => runningTools--);
+    return runTool(sessionId, name, args, announce).finally(() => {
+      runningTools--;
+      replyExpectedSince = Date.now();
+    });
   });
   const geminiClient = moduleRef.get(GeminiLiveClient);
   const connect = geminiClient.connect.bind(geminiClient);
@@ -152,10 +156,11 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
 
   const waitForReply = async () => {
     while (speech.length) await delay(CHUNK_MS);
-    const askedAt = Date.now();
-    while (replyEndsAt < askedAt || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
+    replyExpectedSince = Date.now();
+    while (replyEndsAt < replyExpectedSince || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
       if (closeReason !== null) throw new Error(`Gemini closed the connection: ${closeReason}`);
-      if (replyEndsAt < askedAt && Date.now() > askedAt + REPLY_TIMEOUT_MS) throw new Error('The agent did not reply');
+      const isLate = !runningTools && Date.now() > replyExpectedSince + REPLY_TIMEOUT_MS;
+      if (replyEndsAt < replyExpectedSince && isLate) throw new Error('The agent did not reply');
       await delay(CHUNK_MS);
     }
   };
