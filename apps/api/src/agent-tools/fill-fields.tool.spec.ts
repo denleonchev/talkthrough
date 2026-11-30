@@ -9,8 +9,9 @@ describe('FillFieldsTool', () => {
 
   beforeEach(() => {
     readContactForm.mockReset().mockResolvedValue([
-      { id: 'name.lastName', label: 'Last Name', isRequired: true },
-      { id: 'emailAddress', label: 'Email', isRequired: false },
+      { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
+      { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+      { id: 'phoneNumber', label: 'Phone', value: '230815', isRequired: false },
     ]);
     fillField.mockReset().mockImplementation(async (_, __, value) => value);
   });
@@ -36,17 +37,64 @@ describe('FillFieldsTool', () => {
 
   it('returns a separate status for each field and fills the rest', async () => {
     fillField.mockRejectedValueOnce(new Error('CRM error')).mockResolvedValueOnce('changed');
-    const fields = ['Name', 'Last Name', 'Email', 'Last Name'].map((label) => ({ label, value: 'Petrenko' }));
+    const fields = ['Name', 'Last Name', 'Last Name', 'Last Name'].map((label) => ({ label, value: 'Petrenko' }));
 
     expect(await tool.run('a', { fields })).toEqual({
       status: 'done',
       results: [
         { label: 'Name', status: 'not_found' },
         { label: 'Last Name', status: 'failed' },
-        { label: 'Email', status: 'changed_by_crm', valueOnScreen: 'changed' },
+        { label: 'Last Name', status: 'changed_by_crm', valueOnScreen: 'changed' },
         { label: 'Last Name', status: 'filled', valueOnScreen: 'Petrenko' },
       ],
     });
+  });
+
+  it.each(['John', 'example.com', 'john@', 'john@example', 'john@@example.com', 'john carter@example.com', 'джон@example.com'])(
+    'does not fill in the email %s, but fills in the other fields',
+    async (email) => {
+      const fields = [
+        { label: 'Email', value: email },
+        { label: 'Last Name', value: 'Carter' },
+      ];
+
+      expect(await tool.run('a', { fields })).toMatchObject({
+        results: [{ label: 'Email', status: 'invalid', problem: expect.any(String) as string }, { status: 'filled' }],
+      });
+      expect(fillField.mock.calls).toEqual([['a', 'name.lastName', 'Carter']]);
+    },
+  );
+
+  it.each([
+    ['23 08-16', '230816'],
+    ['+380 (50) 123.45.67', '+380501234567'],
+  ])('removes the separators from the phone number %s', async (phone, expected) => {
+    await tool.run('a', { fields: [{ label: 'Phone', value: phone }] });
+
+    expect(fillField.mock.calls).toEqual([['a', 'phoneNumber', expected]]);
+  });
+
+  it.each(['12', 'two three zero', '230x815', '+'])('does not fill in the phone number %s', async (value) => {
+    expect(await tool.run('a', { fields: [{ label: 'Phone', value }] })).toMatchObject({
+      results: [{ status: 'invalid' }],
+    });
+    expect(fillField).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['230815', '30915', true],
+    ['230815', '230915', false],
+    ['', '30915', false],
+    ['230815', '', false],
+  ])('when the phone number changes from %j to %j, asks the user to check it: %j', async (previous, value, asks) => {
+    readContactForm.mockResolvedValueOnce([
+      { id: 'phoneNumber', label: 'Phone', value: previous, isRequired: false },
+    ]);
+
+    const { results } = (await tool.run('a', { fields: [{ label: 'Phone', value }] })) as { results: object[] };
+
+    expect(results[0]).toMatchObject({ status: 'filled', valueOnScreen: value });
+    expect('askUser' in results[0]!).toBe(asks);
   });
 
   it('fills nothing when the form is closed', async () => {

@@ -16,6 +16,7 @@ export interface FormField {
   /** The EspoCRM name of the cell and, in a group, of the control: `emailAddress`, `name.lastName`. */
   id: string;
   label: string;
+  value: string;
   isRequired: boolean;
 }
 
@@ -94,6 +95,7 @@ export class CrmService {
         return {
           id: isOnlyControl || !controlName ? cell.dataset.name! : `${cell.dataset.name}.${controlName}`,
           label: control.placeholder || cellLabel,
+          value: control.value,
           isRequired: !!cell.querySelector('.required-sign') && (isOnlyControl || controlName === requiredInGroup),
         };
       });

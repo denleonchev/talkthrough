@@ -41,26 +41,30 @@ export interface ConversationResult {
 
 class FakeCrm {
   readonly form: Record<string, string> = Object.fromEntries(Object.values(LABELS).map((label) => [label, '']));
-  private readonly fields: FormField[] = Object.entries(LABELS).map(([id, label]) => ({
-    id,
-    label,
-    isRequired: label === 'Last Name',
-  }));
   private isOpen = false;
 
   async openContactForm() {
     const wasOpen = this.isOpen;
     this.isOpen = true;
-    return { wasOpen, fields: this.fields };
+    return { wasOpen, fields: this.getFields() };
   }
 
   async readContactForm() {
-    return this.isOpen ? this.fields : null;
+    return this.isOpen ? this.getFields() : null;
   }
 
   async fillField(_: string, fieldId: string, value: string) {
     this.form[LABELS[fieldId]!] = value;
     return value;
+  }
+
+  private getFields(): FormField[] {
+    return Object.entries(LABELS).map(([id, label]) => ({
+      id,
+      label,
+      value: this.form[label]!,
+      isRequired: label === 'Last Name',
+    }));
   }
 }
 

@@ -121,10 +121,10 @@ it('opens the contact form and reads its visible fields, but not the ones that l
   expect(await moduleRef.get(CrmService).openContactForm('a')).toEqual({
     wasOpen: false,
     fields: [
-      { id: 'name.firstName', label: 'First Name', isRequired: false },
-      { id: 'name.lastName', label: 'Last Name', isRequired: true },
-      { id: 'emailAddress', label: 'Email', isRequired: false },
-      { id: 'description', label: 'Description', isRequired: false },
+      { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
+      { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
+      { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+      { id: 'description', label: 'Description', value: '', isRequired: false },
     ],
   });
 });
@@ -138,7 +138,10 @@ it('keeps an open contact form and the values in it', async () => {
   const lastName = page.getByRole('textbox', { name: 'Last Name' });
   await lastName.fill('Petrenko');
 
-  expect(await crmService.openContactForm('a')).toEqual({ wasOpen: true, fields });
+  expect(await crmService.openContactForm('a')).toEqual({
+    wasOpen: true,
+    fields: fields.map((field) => (field.label === 'Last Name' ? { ...field, value: 'Petrenko' } : field)),
+  });
   expect(await lastName.inputValue()).toBe('Petrenko');
   expect(await page.evaluate('formsOpened')).toBe(1);
 });
