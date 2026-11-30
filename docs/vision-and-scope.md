@@ -21,13 +21,13 @@ The agent creates a new contact in EspoCRM, from start to finish.
 
 - One web page, opened by a link. No install.
 - A live view of the CRM screen on the page.
-- Voice in and voice out, in the language the user picks on the page. The list shows only languages that have a voice in the user's browser. English is the default.
+- Voice in and voice out, in the language the user picks on the page. The list shows only languages we have tested. English is the default.
 - Subtitles: the page shows what the user said and what the agent said.
 - Interruptions: the user can stop the agent, change a value or ask a question. When a request is unclear, the agent asks before it acts.
 - Details in any order: the user can give a value before the agent asks for it.
 - Requests outside the workflow: the agent says it cannot do this and goes back to the task.
 - After each action, the agent checks the screen before it says the step is done.
-- Fast replies: the agent starts to speak within about 1.5 seconds after the user stops speaking.
+- Fast replies: after the user stops speaking, the agent starts to speak within about 2.5 seconds, or about 5 seconds if it fills in the form first.
 - A log for each session: what the agent heard, what it decided, what it saw on the screen.
 - The page has a collapsible session log panel, closed by default. The log can be downloaded as JSON.
 - A busy message: when all sessions are taken, a new user sees "Busy, please try again later".

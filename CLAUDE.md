@@ -24,7 +24,7 @@ Rationale in docs/adr/.
 - Deploy: AWS EC2, Docker Compose, Caddy, Terraform, GitHub Actions; logs pino → stdout → CloudWatch — [ADR 2](docs/adr/0002-deployment-aws.md)
 - Playwright + Chromium driving an external EspoCRM; live view via CDP screencast — [ADR 3](docs/adr/0003-playwright-espocrm.md)
 - Sessions: socket.io, in memory, capped — [ADR 4](docs/adr/0004-sessions.md)
-- LLM agent: OpenAI-compatible API from env, form tools, save gate in code — [ADR 5](docs/adr/0005-llm-agent.md)
+- Voice agent: Gemini Live API through our server, form tools, save gate in code — [ADR 5](docs/adr/0005-llm-agent.md)
 
 ## Conventions
 
