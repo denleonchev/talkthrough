@@ -63,7 +63,9 @@ async function recordSpeech(text: string): Promise<Buffer> {
         timer = setTimeout(finish, SILENCE_AFTER_SPEECH_MS);
       },
       onUserTranscript: () => undefined,
+      onAgentTranscript: () => undefined,
       onInterrupted: () => undefined,
+      onTurnCompleted: () => undefined,
       onToolCalled: () => undefined,
       onToolCallsCancelled: () => undefined,
       onClosed: () => finish(),

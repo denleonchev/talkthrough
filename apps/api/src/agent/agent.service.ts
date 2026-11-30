@@ -1,7 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import { type Chat, MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
+import { type Chat, type ChatMessage, MESSAGE_MAX_LENGTH } from '@talkthrough/shared';
 import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionsService } from '../sessions/sessions.service';
@@ -32,6 +32,21 @@ export class AgentService {
 
   getChat(sessionId: string): Chat | null {
     return this.conversationRepository.get(sessionId) ?? null;
+  }
+
+  addMessage(sessionId: string, message: ChatMessage) {
+    const chat = this.getChat(sessionId);
+    if (!chat) return;
+    chat.messages.push({ ...message, text: message.text.trimStart() });
+    this.eventEmitter.emit(ChatUpdatedEvent.eventName, new ChatUpdatedEvent(sessionId, chat));
+  }
+
+  appendToLastMessage(sessionId: string, text: string) {
+    const chat = this.getChat(sessionId);
+    const lastMessage = chat?.messages.at(-1);
+    if (!chat || !lastMessage) return;
+    lastMessage.text += text;
+    this.eventEmitter.emit(ChatUpdatedEvent.eventName, new ChatUpdatedEvent(sessionId, chat));
   }
 
   receiveMessage(sessionId: string, message: string) {

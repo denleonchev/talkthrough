@@ -38,6 +38,31 @@ describe('AgentService', () => {
     expect(onUpdated.mock.calls).toEqual([[{ sessionId: 'c', chat: agent.getChat('c') }]]);
   });
 
+  it('adds messages and appends text to the last one, only in their own session', () => {
+    const onUpdated = vi.fn();
+    eventEmitter.on(ChatUpdatedEvent.eventName, onUpdated);
+
+    agent.addMessage('a', { author: 'user', text: ' Hello' });
+    agent.addMessage('a', { author: 'agent', text: 'Hi, how' });
+    agent.appendToLastMessage('a', ' can I help?');
+
+    expect(agent.getChat('a')?.messages).toEqual([
+      { author: 'user', text: 'Hello' },
+      { author: 'agent', text: 'Hi, how can I help?' },
+    ]);
+    expect(onUpdated).toHaveBeenCalledTimes(3);
+    expect(agent.getChat('b')?.messages).toEqual([]);
+  });
+
+  it('ignores messages when there is no chat', () => {
+    agent.addMessage('c', { author: 'user', text: 'Hello' });
+    agent.appendToLastMessage('c', ' again');
+    agent.appendToLastMessage('b', 'Nothing to append to');
+
+    expect(agent.getChat('c')).toBeNull();
+    expect(agent.getChat('b')?.messages).toEqual([]);
+  });
+
   it('replies to each message and keeps the chat of each session', async () => {
     agent.receiveMessage('a', '  Hello ');
     expect(agent.getChat('a')).toEqual({ messages: [{ author: 'user', text: 'Hello' }], isReplying: true });

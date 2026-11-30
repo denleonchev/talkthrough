@@ -39,7 +39,9 @@ export interface GeminiLiveOptions {
 export interface GeminiLiveHandlers {
   onAgentAudio: (pcm: Buffer<ArrayBuffer>) => void;
   onUserTranscript: (text: string) => void;
+  onAgentTranscript: (text: string) => void;
   onInterrupted: () => void;
+  onTurnCompleted: () => void;
   onToolCalled: (call: GeminiLiveToolCall) => void;
   onToolCallsCancelled: (callIds: string[]) => void;
   onClosed: (reason: string) => void;
@@ -120,6 +122,7 @@ export class GeminiLiveClient {
       systemInstruction: instructions,
       tools: [{ functionDeclarations: tools.map((tool) => ({ ...tool, behavior: Behavior.BLOCKING })) }],
       inputAudioTranscription: { languageCodes: [languageCode] },
+      outputAudioTranscription: {},
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: SILENCE_BEFORE_REPLY_MS } },
     };
   }
@@ -149,12 +152,14 @@ export class GeminiLiveClient {
     if (toolCallCancellation?.ids) handlers.onToolCallsCancelled(toolCallCancellation.ids);
     if (serverContent?.interrupted) handlers.onInterrupted();
     if (serverContent?.inputTranscription?.text) handlers.onUserTranscript(serverContent.inputTranscription.text);
+    if (serverContent?.outputTranscription?.text) handlers.onAgentTranscript(serverContent.outputTranscription.text);
     for (const { inlineData } of serverContent?.modelTurn?.parts ?? []) {
       if (inlineData?.data) handlers.onAgentAudio(Buffer.from(inlineData.data, 'base64'));
     }
     for (const { id, name, args = {} } of toolCall?.functionCalls ?? []) {
       if (id && name) handlers.onToolCalled({ id, name, args });
     }
+    if (serverContent?.turnComplete) handlers.onTurnCompleted();
   }
 
   // The SDK doesn't catch handler errors, so one could stop the server and end every session.
