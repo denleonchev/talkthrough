@@ -8,6 +8,8 @@ const STEP_TIMEOUT_MS = 20_000;
 // Shorter than the 30 s after which a disconnected session can be replaced.
 const SAVE_TIMEOUT_MS = 15_000;
 const FRAME_BEFORE_CLICK_MS = 600;
+const PAUSE_ON_CONTACTS_MS = 1_000;
+const FRAME_BEFORE_CREATE_CLICK_MS = 1_000;
 const FRAME_AFTER_FILL_MS = 2_500;
 const CONTACT_FORM_HASH = '#Contact/create';
 const SAVED_CONTACT_HASH = '#Contact/view/';
@@ -70,7 +72,10 @@ export class CrmService {
       const wasOpen = await this.isContactFormOpen(page);
       if (!wasOpen) {
         await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
-        await this.showAndClick(page.getByRole('link', { name: 'Create Contact' }), timeLeft);
+        const createLink = page.getByRole('link', { name: 'Create Contact' });
+        await createLink.waitFor(timeLeft());
+        await page.waitForTimeout(PAUSE_ON_CONTACTS_MS);
+        await this.showAndClick(createLink, timeLeft, FRAME_BEFORE_CREATE_CLICK_MS);
         await this.getLastName(page).waitFor(timeLeft());
       }
       return { wasOpen, fields: await this.readFields(page) };
@@ -121,15 +126,19 @@ export class CrmService {
     );
   }
 
-  private async showAndClick(target: Locator, timeLeft: () => { timeout: number }) {
+  private async showAndClick(
+    target: Locator,
+    timeLeft: () => { timeout: number },
+    frameMs = FRAME_BEFORE_CLICK_MS,
+  ) {
     await target.waitFor(timeLeft());
-    await this.showBeforeClick(target);
+    await this.showBeforeClick(target, frameMs);
     await target.click(timeLeft());
   }
 
-  private async showBeforeClick(target: Locator) {
-    await this.tryToShowFrame(target, FRAME_BEFORE_CLICK_MS);
-    await target.page().waitForTimeout(FRAME_BEFORE_CLICK_MS);
+  private async showBeforeClick(target: Locator, frameMs = FRAME_BEFORE_CLICK_MS) {
+    await this.tryToShowFrame(target, frameMs);
+    await target.page().waitForTimeout(frameMs);
   }
 
   private async tryToShowFrame(target: Locator, durationMs: number) {

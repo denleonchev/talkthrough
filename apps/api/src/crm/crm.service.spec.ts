@@ -9,6 +9,9 @@ import { BrowserContextManager } from '../browser-context/browser-context.manage
 import { CrmModule } from './crm.module';
 import { CrmService, SaveOutcome } from './crm.service';
 
+// Opening the form includes pauses for the user.
+vi.setConfig({ testTimeout: 10_000 });
+
 let moduleRef: TestingModule;
 let manager: BrowserContextManager;
 let server: Server;
