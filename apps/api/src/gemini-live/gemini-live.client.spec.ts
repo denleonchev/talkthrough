@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { GeminiLiveClient, type GeminiLiveHandlers } from './gemini-live.client';
+import { GeminiLiveClient, type GeminiLiveHandlers, ResumptionRefusedError } from './gemini-live.client';
 
 const API_KEY = 'secret-key';
 const options = {
@@ -45,6 +45,7 @@ describe('GeminiLiveClient', () => {
       onTurnCompleted: record('turnCompleted'),
       onToolCalled: record('toolCalled'),
       onToolCallsCancelled: record('toolCallsCancelled'),
+      onResumptionHandleReceived: record('resumptionHandleReceived'),
       onClosed: record('closed'),
     };
     httpServer = createServer();
@@ -93,10 +94,34 @@ describe('GeminiLiveClient', () => {
           ],
           inputAudioTranscription: { languageCodes: ['en'] },
           outputAudioTranscription: {},
+          sessionResumption: {},
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 500 } },
         },
       },
     ]);
+  });
+
+  it('resumes a conversation and passes on only the handles that can be used', async () => {
+    await new GeminiLiveClient().connect({ ...options, resumptionHandle: 'old' }, handlers);
+    expect(received).toMatchObject([{ setup: { sessionResumption: { handle: 'old' } } }]);
+
+    send({ sessionResumptionUpdate: { resumable: false } });
+    send({ sessionResumptionUpdate: { newHandle: 'new', resumable: true } });
+
+    await vi.waitFor(() => expect(calls).toEqual([['resumptionHandleReceived', 'new']]));
+  });
+
+  it.each([
+    ['refuses the handle', 1008, 'old', true],
+    ['refuses a connection without a handle', 1008, undefined, false],
+    ['fails for another reason', 1011, 'old', false],
+  ])('recognizes a refused handle when Gemini %s', async (_, code, resumptionHandle, isRefused) => {
+    answerSetup = () => geminiSocket.close(code, 'session not found');
+
+    const error = await new GeminiLiveClient().connect({ ...options, resumptionHandle }, handlers).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error instanceof ResumptionRefusedError).toBe(isRefused);
   });
 
   it('uses the default model when none is set', async () => {
