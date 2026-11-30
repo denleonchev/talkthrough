@@ -18,6 +18,7 @@ export const ToolStatus = {
   FormClosed: 'form_closed',
   MissingRequired: 'missing_required',
   NeedsConfirmation: 'needs_confirmation',
+  ReadBackRequired: 'read_back_required',
   NotAvailable: 'not_available',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
