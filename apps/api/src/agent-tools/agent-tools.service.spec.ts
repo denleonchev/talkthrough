@@ -5,8 +5,8 @@ import { AgentToolsService } from './agent-tools.service';
 import type { FillFieldsTool } from './fill-fields.tool';
 import type { OpenContactFormTool } from './open-contact-form.tool';
 import type { ReadBackTool } from './read-back.tool';
-import { ReadBacksRepository } from './read-backs.repository';
 import type { ReadFormTool } from './read-form.tool';
+import { SaveState, SaveStatesRepository } from './save-states.repository';
 import type { SaveTool } from './save.tool';
 
 const createTool = (name: ToolName, status: string) => ({
@@ -14,24 +14,30 @@ const createTool = (name: ToolName, status: string) => ({
   run: vi.fn<AgentTool['run']>().mockResolvedValue({ status }),
 });
 
+let openContactForm: ReturnType<typeof createTool>;
+let readForm: ReturnType<typeof createTool>;
 let fillFields: ReturnType<typeof createTool>;
 let readBack: ReturnType<typeof createTool>;
 let save: ReturnType<typeof createTool>;
+let saveStates: SaveStatesRepository;
 let service: AgentToolsService;
 
 const runTool = (name: ToolName, sessionId = 'a') => service.runTool(sessionId, name, {});
 
 beforeEach(() => {
+  openContactForm = createTool(ToolName.OpenContactForm, ToolStatus.Opened);
+  readForm = createTool(ToolName.ReadForm, ToolStatus.Read);
   fillFields = createTool(ToolName.FillFields, ToolStatus.Done);
   readBack = createTool(ToolName.ReadBack, ToolStatus.NeedsConfirmation);
   save = createTool(ToolName.Save, ToolStatus.NotAvailable);
+  saveStates = new SaveStatesRepository();
   service = new AgentToolsService(
-    createTool(ToolName.OpenContactForm, ToolStatus.Opened) as unknown as OpenContactFormTool,
-    createTool(ToolName.ReadForm, ToolStatus.Read) as unknown as ReadFormTool,
+    openContactForm as unknown as OpenContactFormTool,
+    readForm as unknown as ReadFormTool,
     fillFields as unknown as FillFieldsTool,
     readBack as unknown as ReadBackTool,
     save as unknown as SaveTool,
-    new ReadBacksRepository(),
+    saveStates,
   );
 });
 
@@ -83,8 +89,30 @@ it.each([
 it('keeps sessions apart and forgets the read-back when its session ends', async () => {
   await runTool(ToolName.ReadBack);
   await runTool(ToolName.ReadBack, 'b');
-  service.forgetReadBack(new SessionEndedEvent('a'));
+  service.forgetSaveState(new SessionEndedEvent('a'));
 
   await expectSaveRefused();
   expect(await runTool(ToolName.Save, 'b')).toEqual({ status: 'not_available' });
+});
+
+it('runs no tools while the contact is being saved', async () => {
+  saveStates.set('a', SaveState.Saving);
+
+  for (const name of Object.values(ToolName)) {
+    expect(await runTool(name)).toMatchObject({ status: 'save_in_progress' });
+  }
+  for (const tool of [openContactForm, readForm, fillFields, readBack, save]) expect(tool.run).not.toHaveBeenCalled();
+  expect(saveStates.get('a')).toBe(SaveState.Saving);
+});
+
+it('refuses to save again after an unclear save until a new form opens', async () => {
+  saveStates.set('a', SaveState.Unclear);
+  openContactForm.run.mockResolvedValueOnce({ status: ToolStatus.AlreadyOpen });
+
+  for (const name of [ToolName.OpenContactForm, ToolName.FillFields, ToolName.ReadBack]) await runTool(name);
+  expect(await runTool(ToolName.Save)).toMatchObject({ status: 'save_unclear' });
+  expect(save.run).not.toHaveBeenCalled();
+
+  for (const name of [ToolName.OpenContactForm, ToolName.ReadBack]) await runTool(name);
+  expect(await runTool(ToolName.Save)).toEqual({ status: 'not_available' });
 });

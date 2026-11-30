@@ -19,6 +19,8 @@ export const ToolStatus = {
   MissingRequired: 'missing_required',
   NeedsConfirmation: 'needs_confirmation',
   ReadBackRequired: 'read_back_required',
+  SaveInProgress: 'save_in_progress',
+  SaveUnclear: 'save_unclear',
   NotAvailable: 'not_available',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
