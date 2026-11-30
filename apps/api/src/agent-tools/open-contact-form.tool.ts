@@ -15,11 +15,17 @@ export class OpenContactFormTool implements AgentTool {
   constructor(private readonly crmService: CrmService) {}
 
   async run(sessionId: string) {
-    const { wasOpen, fields } = await this.crmService.openContactForm(sessionId);
+    const openFormFields = await this.crmService.readContactForm(sessionId);
+    const fields = openFormFields ?? (await this.openForm(sessionId));
     return {
-      status: wasOpen ? ToolStatus.AlreadyOpen : ToolStatus.Opened,
+      status: openFormFields ? ToolStatus.AlreadyOpen : ToolStatus.Opened,
       fields: fields.map(({ label, isRequired }) => ({ label, isRequired })),
       nextStep: NEXT_STEP,
     };
+  }
+
+  private async openForm(sessionId: string) {
+    await this.crmService.openContacts(sessionId);
+    return this.crmService.openContactForm(sessionId);
   }
 }

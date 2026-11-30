@@ -48,10 +48,11 @@ class FakeCrm {
   readonly savedContacts: Record<string, string>[] = [];
   private isOpen = false;
 
+  async openContacts() {}
+
   async openContactForm() {
-    const wasOpen = this.isOpen;
     this.isOpen = true;
-    return { wasOpen, fields: this.getFields() };
+    return this.getFields();
   }
 
   async readContactForm() {

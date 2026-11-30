@@ -72,18 +72,20 @@ export class CrmService {
     });
   }
 
-  async openContactForm(sessionId: string): Promise<{ wasOpen: boolean; fields: FormField[] }> {
+  async openContacts(sessionId: string) {
+    await this.run(sessionId, 'Opening the contacts page', async (page, timeLeft) => {
+      await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
+      await this.getCreateLink(page).waitFor(timeLeft());
+      await page.waitForTimeout(PAUSE_ON_CONTACTS_MS);
+    });
+  }
+
+  /** The contacts page must be open. */
+  async openContactForm(sessionId: string): Promise<FormField[]> {
     return this.run(sessionId, 'Opening the contact form', async (page, timeLeft) => {
-      const wasOpen = await this.isContactFormOpen(page);
-      if (!wasOpen) {
-        await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
-        const createLink = page.getByRole('link', { name: 'Create Contact' });
-        await createLink.waitFor(timeLeft());
-        await page.waitForTimeout(PAUSE_ON_CONTACTS_MS);
-        await this.showAndClick(createLink, timeLeft, FRAME_BEFORE_CREATE_CLICK_MS);
-        await this.getLastName(page).waitFor(timeLeft());
-      }
-      return { wasOpen, fields: await this.readFields(page) };
+      await this.showAndClick(this.getCreateLink(page), timeLeft, FRAME_BEFORE_CREATE_CLICK_MS);
+      await this.getLastName(page).waitFor(timeLeft());
+      return this.readFields(page);
     });
   }
 
@@ -245,6 +247,10 @@ export class CrmService {
     const [cellName, controlName] = fieldId.split('.');
     const cell = page.locator(`.cell[data-name="${cellName}"]`);
     return cell.locator(controlName ? `[data-name="${controlName}"]` : CONTROL);
+  }
+
+  private getCreateLink(page: Page): Locator {
+    return page.getByRole('link', { name: 'Create Contact' });
   }
 
   private getLastName(page: Page): Locator {
