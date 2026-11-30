@@ -8,6 +8,7 @@
   --color-accent-hover: #244da9;
   --color-error: #b3261e;
   --radius: 8px;
+  --side-width: 360px;
   --font-mono: ui-monospace, 'Cascadia Code', Menlo, Consolas, monospace;
 }
 
@@ -109,11 +110,15 @@ header p {
   color: var(--color-muted);
 }
 
+/* The live view sets the height of the row and its own width. The right column takes the rest. */
 main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(min(480px, 100%), auto);
+  grid-template-columns: auto minmax(var(--side-width), 1fr);
+  align-content: start;
   gap: 16px;
   min-height: 0;
+  container-type: size;
 }
 
 aside {
@@ -122,6 +127,7 @@ aside {
   gap: 16px;
   min-width: 0;
   min-height: 0;
+  contain: size;
 }
 
 main > section,
@@ -141,6 +147,12 @@ main > section,
   }
 
   main {
+    grid-template-rows: none;
     grid-template-columns: minmax(0, 1fr);
+    container-type: normal;
+  }
+
+  aside {
+    contain: none;
   }
 }

@@ -20,7 +20,7 @@ const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
 const SCREEN_STYLE = { '--screen-ratio': SCREEN_SIZE.width / SCREEN_SIZE.height } as CSSProperties;
 
 export function SessionScreen() {
-  const { status, label } = useSession();
+  const status = useSession();
   const { hasStarted } = useVoice();
   const isLive = status === 'live';
   const isLoading = status === 'connecting' || status === 'opening';
@@ -28,14 +28,11 @@ export function SessionScreen() {
 
   return (
     <section className="live-view" aria-label="Live view" style={SCREEN_STYLE}>
-      <div className="live-view-space">
-        <div className="live-view-screen">
-          <LiveScreen hidden={!isLive} />
-          <p role="status">{isLive || isStartScreenShown ? '' : MESSAGES[status]}</p>
-          {isStartScreenShown && <StartScreen waitingText={isLive ? null : MESSAGES[status]} />}
-        </div>
+      <div className="live-view-screen">
+        <LiveScreen hidden={!isLive} />
+        <p role="status">{isLive || isStartScreenShown ? '' : MESSAGES[status]}</p>
+        {isStartScreenShown && <StartScreen waitingText={isLive ? null : MESSAGES[status]} />}
       </div>
-      <p className="live-view-caption">{isLive && `Session ${label}`}</p>
     </section>
   );
 }

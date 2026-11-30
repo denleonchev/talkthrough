@@ -4,18 +4,13 @@ import { getSocket, saveSessionId } from './socket';
 
 export type SessionStatus = 'connecting' | 'opening' | 'live' | 'ended' | FailureCode;
 
-export function useSession() {
+export function useSession(): SessionStatus {
   const [status, setStatus] = useState<SessionStatus>('connecting');
-  const [label, setLabel] = useState('');
 
   useEffect(() => {
     const socket = getSocket();
 
     const handleConnect = () => setStatus('opening');
-    const handleSession = (sessionId: string) => {
-      saveSessionId(sessionId);
-      setLabel(sessionId.slice(0, 4));
-    };
     const handleFrame = () => setStatus('live');
     const handleFailed = (code: FailureCode) => setStatus(code);
     const handleDisconnect = () => {
@@ -24,7 +19,7 @@ export function useSession() {
     };
 
     socket.on('connect', handleConnect);
-    socket.on(SocketEvent.Session, handleSession);
+    socket.on(SocketEvent.Session, saveSessionId);
     socket.on(SocketEvent.Frame, handleFrame);
     socket.on(SocketEvent.Failed, handleFailed);
     socket.on('disconnect', handleDisconnect);
@@ -32,7 +27,7 @@ export function useSession() {
 
     return () => {
       socket.off('connect', handleConnect);
-      socket.off(SocketEvent.Session, handleSession);
+      socket.off(SocketEvent.Session, saveSessionId);
       socket.off(SocketEvent.Frame, handleFrame);
       socket.off(SocketEvent.Failed, handleFailed);
       socket.off('disconnect', handleDisconnect);
@@ -40,5 +35,5 @@ export function useSession() {
     };
   }, []);
 
-  return { status, label };
+  return status;
 }
