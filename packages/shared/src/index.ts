@@ -49,6 +49,24 @@ export interface Chat {
   isReplying: boolean;
 }
 
+export const SessionLogKind = {
+  Heard: 'heard',
+  Decided: 'decided',
+  Saw: 'saw',
+  Interrupted: 'interrupted',
+  Connection: 'connection',
+} as const;
+
+export type SessionLogContent =
+  | { kind: typeof SessionLogKind.Heard; text: string }
+  | { kind: typeof SessionLogKind.Decided; tool: string; args: Record<string, unknown> }
+  | { kind: typeof SessionLogKind.Saw; tool: string; result: Record<string, unknown>; durationMs: number }
+  | { kind: typeof SessionLogKind.Interrupted }
+  | { kind: typeof SessionLogKind.Connection; status: VoiceConnectionStatus };
+
+/** `at` is an ISO 8601 time. */
+export type SessionLogEntry = SessionLogContent & { at: string };
+
 export interface ServerToClientEvents {
   [SocketEvent.Session]: (sessionId: string) => void;
   [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
