@@ -6,7 +6,7 @@ import { ContactSaveFinishedEvent } from './contact-save-finished.event';
 import { SaveState, SaveStatesRepository } from './save-states.repository';
 
 // EspoCRM usually saves faster, so the agent gets the result at once. A later message can cut off its speech.
-const RESULT_WAIT_MS = 3_000;
+const RESULT_WAIT_MS = 5_000;
 
 @Injectable()
 export class SaveTool implements AgentTool {
