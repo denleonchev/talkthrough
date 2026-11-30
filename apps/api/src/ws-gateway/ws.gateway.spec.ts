@@ -204,8 +204,12 @@ it('tells only the page of the session that its login failed', async () => {
 it('sends each session a picture of its own page', async () => {
   const first = connect();
   const second = connect();
+  await Promise.all([first.result, second.result]);
 
-  expect(await first.result).not.toEqual(await second.result);
+  // The first frame can be sent before the page has painted its content.
+  await Promise.all([repaint(await first.sessionId), repaint(await second.sessionId)]);
+
+  expect(first.frames.at(-1)).not.toEqual(second.frames.at(-1));
 });
 
 it('shows what changed on the page while the user was away', async () => {
