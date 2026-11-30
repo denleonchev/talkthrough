@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { AgentStateLabel } from '../agent-state/AgentStateLabel';
 import { ChatPanel } from '../chat/ChatPanel';
 import { SessionLogPanel } from '../session-log/SessionLogPanel';
 import { useSessionLog } from '../session-log/useSessionLog';
@@ -27,13 +28,16 @@ export function SidePanel() {
 
   return (
     <div className="side-panel">
-      <div className="side-panel-switch" role="group" aria-label="Panel">
-        <button aria-pressed={!isLogOpen} onClick={() => setIsLogOpen(false)}>
-          Conversation
-        </button>
-        <button ref={logButtonRef} aria-pressed={isLogOpen} onClick={() => setIsLogOpen(true)}>
-          Log ({entries.length})
-        </button>
+      <div className="side-panel-header">
+        <div className="side-panel-switch" role="group" aria-label="Panel">
+          <button aria-pressed={!isLogOpen} onClick={() => setIsLogOpen(false)}>
+            Conversation
+          </button>
+          <button ref={logButtonRef} aria-pressed={isLogOpen} onClick={() => setIsLogOpen(true)}>
+            Log ({entries.length})
+          </button>
+        </div>
+        <AgentStateLabel entries={entries} />
       </div>
       <div className="side-panel-content">
         <ChatPanel isCovered={isLogOpen} />

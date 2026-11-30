@@ -1,5 +1,5 @@
 import type { AudioChunk } from '@talkthrough/shared';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const MAX_SAMPLE = 32_767;
 const START_DELAY_SECONDS = 0.1;
@@ -15,11 +15,15 @@ const toAudioBuffer = (context: AudioContext, { pcm, sampleRate }: AudioChunk) =
 export function useAudioPlayer() {
   const contextRef = useRef<AudioContext | null>(null);
   const nextStartRef = useRef(0);
+  const lastSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
 
   const stop = useCallback(() => {
     void contextRef.current?.close();
     contextRef.current = null;
     nextStartRef.current = 0;
+    lastSourceRef.current = null;
+    setIsPlaying(false);
   }, []);
 
   const play = useCallback((chunk: AudioChunk) => {
@@ -32,9 +36,15 @@ export function useAudioPlayer() {
     const startAt = isQueueEmpty ? context.currentTime + START_DELAY_SECONDS : nextStartRef.current;
     source.start(startAt);
     nextStartRef.current = startAt + source.buffer.duration;
+
+    lastSourceRef.current = source;
+    source.onended = () => {
+      if (source === lastSourceRef.current) setIsPlaying(false);
+    };
+    setIsPlaying(true);
   }, []);
 
   useEffect(() => stop, [stop]);
 
-  return { play, stop };
+  return { isPlaying, play, stop };
 }

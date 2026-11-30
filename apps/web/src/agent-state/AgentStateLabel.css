@@ -1,0 +1,15 @@
+.agent-state {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  font-size: 12px;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-state[data-state='Speaking'],
+.agent-state[data-state='Working on the CRM'] {
+  color: var(--color-accent);
+}
