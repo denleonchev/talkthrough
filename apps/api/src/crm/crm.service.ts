@@ -1,11 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { showFrame } from './action-frame';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
 const STEP_TIMEOUT_MS = 20_000;
 // Shorter than the 30 s after which a disconnected session can be replaced.
 const SAVE_TIMEOUT_MS = 15_000;
+const FRAME_BEFORE_CLICK_MS = 600;
+const FRAME_AFTER_FILL_MS = 2_500;
 const CONTACT_FORM_HASH = '#Contact/create';
 const SAVED_CONTACT_HASH = '#Contact/view/';
 const CREATE_CONTACT_PATH = '/api/v1/Contact';
@@ -66,8 +69,8 @@ export class CrmService {
     return this.run(sessionId, 'Opening the contact form', async (page, timeLeft) => {
       const wasOpen = await this.isContactFormOpen(page);
       if (!wasOpen) {
-        await page.locator('li[data-name="Contact"] a').click(timeLeft());
-        await page.getByRole('link', { name: 'Create Contact' }).click(timeLeft());
+        await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
+        await this.showAndClick(page.getByRole('link', { name: 'Create Contact' }), timeLeft);
         await this.getLastName(page).waitFor(timeLeft());
       }
       return { wasOpen, fields: await this.readFields(page) };
@@ -86,6 +89,7 @@ export class CrmService {
       await control.scrollIntoViewIfNeeded(timeLeft());
       await control.fill(value, timeLeft());
       await control.blur(timeLeft());
+      await this.tryToShowFrame(control, FRAME_AFTER_FILL_MS);
       return control.inputValue(timeLeft());
     });
   }
@@ -100,6 +104,7 @@ export class CrmService {
         const fields = await this.readFields(page);
         const saveButton = page.getByRole('button', { name: 'Save', exact: true });
         await saveButton.click({ trial: true, ...timeLeft() });
+        await this.showBeforeClick(saveButton);
         // An old error can stay on the screen and must not be taken for the result of this save.
         await page.locator(ERROR_NOTIFICATION).evaluateAll((errors) => {
           for (const error of errors) error.setAttribute('data-old', '');
@@ -114,6 +119,23 @@ export class CrmService {
       },
       timeoutMs,
     );
+  }
+
+  private async showAndClick(target: Locator, timeLeft: () => { timeout: number }) {
+    await target.waitFor(timeLeft());
+    await this.showBeforeClick(target);
+    await target.click(timeLeft());
+  }
+
+  private async showBeforeClick(target: Locator) {
+    await this.tryToShowFrame(target, FRAME_BEFORE_CLICK_MS);
+    await target.page().waitForTimeout(FRAME_BEFORE_CLICK_MS);
+  }
+
+  private async tryToShowFrame(target: Locator, durationMs: number) {
+    await showFrame(target, durationMs).catch((error: unknown) => {
+      this.logger.warn({ err: error }, 'Could not show a frame');
+    });
   }
 
   private async clickSave(

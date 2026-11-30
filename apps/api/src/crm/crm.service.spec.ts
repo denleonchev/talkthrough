@@ -152,6 +152,71 @@ it('fails to open the contact form when the session is closed', async () => {
   await expect(moduleRef.get(CrmService).openContactForm('a')).rejects.toThrow('Session a has no page');
 });
 
+describe('frames', () => {
+  let page: Page;
+  let crmService: CrmService;
+
+  const openPage = async () => {
+    respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
+    page = (await manager.getPage('a'))!;
+    await page.goto(process.env.ESPO_URL!);
+    await page.evaluate(`
+      var clicks = [];
+      addEventListener('click', ({ target }) => clicks.push(target.textContent), true);
+    `);
+    crmService = moduleRef.get(CrmService);
+  };
+
+  it('shows a frame around each link before clicking it', async () => {
+    await openPage();
+    await page.evaluate(`
+      var framed = [];
+      const animate = Element.prototype.animate;
+      Element.prototype.animate = function (...args) {
+        framed.push([this.textContent, clicks.length]);
+        return animate.apply(this, args);
+      };
+    `);
+
+    await crmService.openContactForm('a');
+
+    expect(await page.evaluate('framed')).toEqual([
+      ['Contacts', 0],
+      ['Create Contact', 1],
+    ]);
+    expect(await page.evaluate('clicks')).toEqual(['Contacts', 'Create Contact']);
+  });
+
+  it('shows frames around the filled fields together, then removes them', async () => {
+    await openPage();
+    await crmService.openContactForm('a');
+    const getFramed = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('input')]
+          .filter((input) => getComputedStyle(input).outlineColor === 'rgb(245, 158, 11)')
+          .map(({ placeholder }) => placeholder),
+      );
+
+    await crmService.fillField('a', 'name.firstName', 'Ivan');
+    await crmService.fillField('a', 'name.lastName', 'Petrenko');
+    expect(await getFramed()).toEqual(['First Name', 'Last Name']);
+
+    await page.evaluate(() => Promise.all(document.getAnimations().map(({ finished }) => finished)).then(() => null));
+    expect(await getFramed()).toEqual([]);
+    expect(await page.locator('[style*="outline"]').count()).toBe(0);
+  });
+
+  it('still clicks and fills when a frame cannot be shown', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await openPage();
+    await page.evaluate("Element.prototype.animate = () => { throw new Error('No frames'); }");
+
+    await crmService.openContactForm('a');
+
+    expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
+  });
+});
+
 describe('filling in the contact form', () => {
   let page: Page;
   let crmService: CrmService;
@@ -270,6 +335,18 @@ describe('saving the contact', () => {
     expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
     expect(await page.locator('.cell[data-name="name"]').innerText()).toBe('Ivan Petrenko');
     expect(saveRequests).toBe(1);
+  });
+
+  it('shows a frame around Save, then clicks it once', async () => {
+    await page.evaluate(`
+      var steps = [];
+      const button = document.querySelector('button');
+      button.animate = () => steps.push('frame');
+      button.addEventListener('click', () => steps.push('click'));
+    `);
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+    expect(await page.evaluate('steps')).toEqual(['frame', 'click']);
   });
 
   it('ignores an error that stays on the screen from before Save', async () => {
