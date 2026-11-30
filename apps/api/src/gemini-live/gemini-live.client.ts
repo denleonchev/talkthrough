@@ -7,6 +7,8 @@ const API_VERSION = 'v1beta';
 const DEFAULT_MODEL = 'gemini-3.8-live';
 const CONNECT_TIMEOUT_MS = 10_000;
 const SILENCE_BEFORE_REPLY_MS = 500;
+// How the SDK reports that Gemini doesn't know the resumption handle.
+const HANDLE_REFUSED = '(code 1008)';
 
 const ConnectionStatus = {
   Connecting: 'connecting',
@@ -30,10 +32,14 @@ export interface GeminiLiveToolCall {
 
 export type GeminiLiveToolResult = Record<string, unknown>;
 
+export class ResumptionRefusedError extends Error {}
+
 export interface GeminiLiveOptions {
   instructions: string;
   languageCode: string;
   tools: GeminiLiveTool[];
+  /** Continues the conversation that the handle came from. */
+  resumptionHandle?: string;
 }
 
 export interface GeminiLiveHandlers {
@@ -44,6 +50,7 @@ export interface GeminiLiveHandlers {
   onTurnCompleted: () => void;
   onToolCalled: (call: GeminiLiveToolCall) => void;
   onToolCallsCancelled: (callIds: string[]) => void;
+  onResumptionHandleReceived: (handle: string) => void;
   onClosed: (reason: string) => void;
 }
 
@@ -112,17 +119,20 @@ export class GeminiLiveClient {
       };
     } catch (error) {
       status = ConnectionStatus.Closed;
-      throw new Error(`Could not connect to Gemini Live: ${hideKey((error as Error).message)}`);
+      const message = hideKey((error as Error).message);
+      if (options.resumptionHandle && message.includes(HANDLE_REFUSED)) throw new ResumptionRefusedError(message);
+      throw new Error(`Could not connect to Gemini Live: ${message}`);
     }
   }
 
-  private buildConfig({ instructions, languageCode, tools }: GeminiLiveOptions): LiveConnectConfig {
+  private buildConfig({ instructions, languageCode, tools, resumptionHandle }: GeminiLiveOptions): LiveConnectConfig {
     return {
       responseModalities: [Modality.AUDIO],
       systemInstruction: instructions,
       tools: [{ functionDeclarations: tools.map((tool) => ({ ...tool, behavior: Behavior.BLOCKING })) }],
       inputAudioTranscription: { languageCodes: [languageCode] },
       outputAudioTranscription: {},
+      sessionResumption: resumptionHandle ? { handle: resumptionHandle } : {},
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: SILENCE_BEFORE_REPLY_MS } },
     };
   }
@@ -146,9 +156,12 @@ export class GeminiLiveClient {
   }
 
   private handleMessage(
-    { serverContent, toolCall, toolCallCancellation }: LiveServerMessage,
+    { serverContent, toolCall, toolCallCancellation, sessionResumptionUpdate }: LiveServerMessage,
     handlers: GeminiLiveHandlers,
   ) {
+    if (sessionResumptionUpdate?.resumable && sessionResumptionUpdate.newHandle) {
+      handlers.onResumptionHandleReceived(sessionResumptionUpdate.newHandle);
+    }
     if (toolCallCancellation?.ids) handlers.onToolCallsCancelled(toolCallCancellation.ids);
     if (serverContent?.interrupted) handlers.onInterrupted();
     if (serverContent?.inputTranscription?.text) handlers.onUserTranscript(serverContent.inputTranscription.text);

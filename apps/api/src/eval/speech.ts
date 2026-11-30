@@ -68,6 +68,7 @@ async function recordSpeech(text: string): Promise<Buffer> {
       onTurnCompleted: () => undefined,
       onToolCalled: () => undefined,
       onToolCallsCancelled: () => undefined,
+      onResumptionHandleReceived: () => undefined,
       onClosed: () => finish(),
     },
   );

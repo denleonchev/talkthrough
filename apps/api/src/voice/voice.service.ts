@@ -9,6 +9,7 @@ import {
   GeminiLiveClient,
   type GeminiLiveHandlers,
   type GeminiLiveToolCall,
+  ResumptionRefusedError,
 } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionsService } from '../sessions/sessions.service';
@@ -56,6 +57,7 @@ export class VoiceService {
   closeConnection({ sessionId }: SessionEndedEvent) {
     const connection = this.voiceConnectionRepository.get(sessionId);
     this.voiceConnectionRepository.remove(sessionId);
+    this.voiceConnectionRepository.removeResumptionHandle(sessionId);
     connection?.gemini?.close();
   }
 
@@ -68,9 +70,15 @@ export class VoiceService {
   private async connect(sessionId: string) {
     const connection: VoiceConnection = { gemini: null };
     this.voiceConnectionRepository.add(sessionId, connection);
+    const resumptionHandle = this.voiceConnectionRepository.getResumptionHandle(sessionId);
     try {
       const gemini = await this.geminiLiveClient.connect(
-        { instructions: VOICE_INSTRUCTIONS, languageCode: LANGUAGE_CODE, tools: this.agentToolsService.definitions },
+        {
+          instructions: VOICE_INSTRUCTIONS,
+          languageCode: LANGUAGE_CODE,
+          tools: this.agentToolsService.definitions,
+          resumptionHandle,
+        },
         this.createHandlers(sessionId, connection),
       );
       if (!this.isCurrent(sessionId, connection)) {
@@ -78,8 +86,15 @@ export class VoiceService {
         return;
       }
       connection.gemini = gemini;
-      gemini.sendText(GREETING_REQUEST);
+      this.logger.log({ sessionId, isResumed: !!resumptionHandle }, 'Voice connection opened');
+      if (!resumptionHandle) gemini.sendText(GREETING_REQUEST);
     } catch (error) {
+      if (error instanceof ResumptionRefusedError && this.isCurrent(sessionId, connection)) {
+        this.logger.warn({ sessionId }, 'Gemini could not resume the conversation, starting a new one');
+        this.voiceConnectionRepository.removeResumptionHandle(sessionId);
+        await this.connect(sessionId);
+        return;
+      }
       this.logger.error({ sessionId, err: error }, 'Voice connection failed');
       this.allowReconnectLater(sessionId, connection);
     }
@@ -134,6 +149,11 @@ export class VoiceService {
         previousTool = previousTool.then(() => runTool(call));
       },
       onToolCallsCancelled: (callIds) => callIds.forEach((id) => cancelledCallIds.add(id)),
+      onResumptionHandleReceived: (handle) => {
+        if (this.isCurrent(sessionId, connection)) {
+          this.voiceConnectionRepository.setResumptionHandle(sessionId, handle);
+        }
+      },
       onClosed: (reason) => {
         this.logger.warn({ sessionId, reason }, 'Gemini closed the voice connection');
         this.allowReconnectLater(sessionId, connection);

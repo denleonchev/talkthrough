@@ -6,7 +6,11 @@ import type { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import type { AgentService } from '../agent/agent.service';
 import { SaveOutcome } from '../crm/crm.service';
-import type { GeminiLiveClient, GeminiLiveToolResult } from '../gemini-live/gemini-live.client';
+import {
+  type GeminiLiveClient,
+  type GeminiLiveToolResult,
+  ResumptionRefusedError,
+} from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import type { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
@@ -247,6 +251,58 @@ describe('VoiceService', () => {
 
       expect(runTool).toHaveBeenCalledTimes(1);
       expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resuming the conversation', () => {
+    const getHandles = () => connect.mock.calls.map(([{ resumptionHandle }]) => resumptionHandle);
+
+    const closeAndReconnect = async () => {
+      vi.useFakeTimers();
+      connect.mock.calls.at(-1)![1].onClosed('1011');
+      await vi.advanceTimersByTimeAsync(5_000);
+      gemini.sendText.mockClear();
+      voice.receiveAudio('a', chunk);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    it('uses the latest handle and does not greet the user again', async () => {
+      const handlers = await startVoice();
+      handlers.onResumptionHandleReceived('first');
+      handlers.onResumptionHandleReceived('second');
+      await closeAndReconnect();
+
+      expect(getHandles()).toEqual([undefined, 'second']);
+      expect(gemini.sendText).not.toHaveBeenCalled();
+    });
+
+    it('starts a new conversation at once when Gemini refuses the handle', async () => {
+      (await startVoice()).onResumptionHandleReceived('old');
+      connect.mockRejectedValueOnce(new ResumptionRefusedError('session not found'));
+      await closeAndReconnect();
+
+      expect(getHandles()).toEqual([undefined, 'old', undefined]);
+      expect(gemini.sendText).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the handle when it cannot connect for another reason', async () => {
+      (await startVoice()).onResumptionHandleReceived('old');
+      connect.mockRejectedValueOnce(new Error('no network'));
+      await closeAndReconnect();
+      await vi.advanceTimersByTimeAsync(5_000);
+      voice.receiveAudio('a', chunk);
+
+      expect(getHandles()).toEqual([undefined, 'old', 'old']);
+    });
+
+    it('forgets the handle when the session ends and ignores late ones', async () => {
+      const handlers = await startVoice();
+      handlers.onResumptionHandleReceived('old');
+      voice.closeConnection(new SessionEndedEvent('a'));
+      handlers.onResumptionHandleReceived('late');
+      voice.receiveAudio('a', chunk);
+
+      expect(getHandles()).toEqual([undefined, undefined]);
     });
   });
 
