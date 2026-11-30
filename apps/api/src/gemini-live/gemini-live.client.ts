@@ -19,11 +19,13 @@ type ConnectionStatus = (typeof ConnectionStatus)[keyof typeof ConnectionStatus]
 export interface GeminiLiveTool {
   name: string;
   description: string;
+  parametersJsonSchema?: object;
 }
 
 export interface GeminiLiveToolCall {
   id: string;
   name: string;
+  args: Record<string, unknown>;
 }
 
 export type GeminiLiveToolResult = Record<string, unknown>;
@@ -150,8 +152,8 @@ export class GeminiLiveClient {
     for (const { inlineData } of serverContent?.modelTurn?.parts ?? []) {
       if (inlineData?.data) handlers.onAgentAudio(Buffer.from(inlineData.data, 'base64'));
     }
-    for (const { id, name } of toolCall?.functionCalls ?? []) {
-      if (id && name) handlers.onToolCalled({ id, name });
+    for (const { id, name, args = {} } of toolCall?.functionCalls ?? []) {
+      if (id && name) handlers.onToolCalled({ id, name, args });
     }
   }
 
