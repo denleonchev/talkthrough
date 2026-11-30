@@ -51,6 +51,8 @@ export interface Chat {
   isReplying: boolean;
 }
 
+export const SESSION_LOG_MAX_ENTRIES = 500;
+
 export const SessionLogKind = {
   Heard: 'heard',
   Decided: 'decided',

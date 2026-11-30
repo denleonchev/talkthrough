@@ -25,6 +25,7 @@ Rationale in docs/adr/.
 - Playwright + Chromium driving an external EspoCRM; live view via CDP screencast — [ADR 3](docs/adr/0003-playwright-espocrm.md)
 - Sessions: socket.io, in memory, capped — [ADR 4](docs/adr/0004-sessions.md)
 - Voice agent: Gemini Live API through our server, form tools, save gate in code — [ADR 5](docs/adr/0005-llm-agent.md)
+- Session log: in memory, shown on the page, JSON download — [ADR 6](docs/adr/0006-session-log.md)
 
 ## Conventions
 

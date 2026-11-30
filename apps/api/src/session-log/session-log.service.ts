@@ -1,12 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import type { SessionLogContent, SessionLogEntry } from '@talkthrough/shared';
+import { SESSION_LOG_MAX_ENTRIES, type SessionLogContent, type SessionLogEntry } from '@talkthrough/shared';
 import { CrmLoggedInEvent } from '../scenario/crm-logged-in.event';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionLogEntryAddedEvent } from './session-log-entry-added.event';
 import { SessionLogRepository } from './session-log.repository';
-
-const MAX_ENTRIES = 500;
 
 @Injectable()
 export class SessionLogService {
@@ -35,7 +33,7 @@ export class SessionLogService {
 
     const entry: SessionLogEntry = { at: new Date().toISOString(), ...content };
     entries.push(entry);
-    if (entries.length > MAX_ENTRIES) entries.shift();
+    if (entries.length > SESSION_LOG_MAX_ENTRIES) entries.shift();
     this.eventEmitter.emit(SessionLogEntryAddedEvent.eventName, new SessionLogEntryAddedEvent(sessionId, entry));
   }
 }
