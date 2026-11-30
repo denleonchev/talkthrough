@@ -5,12 +5,16 @@ import { SCENARIOS } from './scenarios';
 const RUNS = Number(process.env.EVAL_RUNS ?? 1);
 const RUN_TIMEOUT_MS = 180_000;
 
-const describeResult = ({ heard, toolCalls, form }: ConversationResult) =>
-  [
-    `  heard: ${heard}`,
-    ...toolCalls.map(({ phrase, name, args }) => `  call: ${name} ${JSON.stringify(args)} after "${phrase}"`),
-    `  form: ${JSON.stringify(form)}`,
-  ].join('\n');
+function describeResult({ heard, toolCalls, form }: ConversationResult): string {
+  const lines = [`heard: ${heard}`];
+
+  for (const { phrase, name, args } of toolCalls) {
+    lines.push(`call: ${name} ${JSON.stringify(args)} after "${phrase}"`);
+  }
+  lines.push(`form: ${JSON.stringify(form)}`);
+
+  return lines.map((line) => `  ${line}`).join('\n');
+}
 
 for (const { name, phrases, check } of SCENARIOS) {
   it.concurrent(
