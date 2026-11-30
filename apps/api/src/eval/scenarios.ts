@@ -30,13 +30,14 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'fills in all the details with one call, then changes only the corrected field',
-    phrases: [OPEN_FORM, ALL_DETAILS, 'Change the first name to Peter.'],
+    name: 'fills in all the details with one call, changes only the corrected field and reads the form',
+    phrases: [OPEN_FORM, ALL_DETAILS, 'Change the first name to Peter.', 'What is in the form now?'],
     check: ({ toolCalls, form }) => {
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
       expect(fills[1]).toEqual([{ label: 'First Name', value: 'Peter' }]);
+      expect(toolCalls.at(-1)?.name).toBe(ToolName.ReadForm);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
       expect(form.Email).toMatch(EMAIL);
       expect(form.Phone?.replace(/\D/g, '')).toBe('230815');
