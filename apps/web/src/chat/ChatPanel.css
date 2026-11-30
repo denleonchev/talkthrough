@@ -1,34 +1,45 @@
-.chat {
+.chat-messages {
   display: flex;
-  flex: 1 1 0;
   flex-direction: column;
   gap: 8px;
-  min-height: 0;
-}
-
-.chat h2 {
-  margin: 0;
-  font-size: 14px;
-}
-
-.chat-messages {
-  flex: 1;
-  min-height: 0;
+  height: 100%;
   overflow-y: auto;
 }
 
 .chat-messages p {
-  margin: 0 0 8px;
+  flex: none;
+  align-self: flex-start;
+  max-width: 85%;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: var(--radius);
+  background: var(--color-page);
   overflow-wrap: anywhere;
 }
 
 .chat-messages p[data-author='user'] {
-  text-align: right;
+  align-self: flex-end;
+  background: var(--color-accent);
+  color: #fff;
 }
 
-@media (max-width: 899px) {
-  .chat {
-    flex: none;
-    height: 240px;
-  }
+.chat-examples {
+  position: absolute;
+  inset: 16px;
+  color: var(--color-muted);
+  pointer-events: none;
+}
+
+.chat-examples h2 {
+  margin: 0 0 8px;
+  color: var(--color-text);
+  font-size: 14px;
+}
+
+.chat-examples ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

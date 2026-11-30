@@ -1,8 +1,7 @@
-import { ChatPanel } from './chat/ChatPanel';
-import { SessionLogPanel } from './session-log/SessionLogPanel';
-import { SessionScreen } from './session/SessionScreen';
-import { VoicePanel } from './voice/VoicePanel';
 import './app.css';
+import { SessionScreen } from './session/SessionScreen';
+import { SidePanel } from './side-panel/SidePanel';
+import { VoicePanel } from './voice/VoicePanel';
 
 export function App() {
   return (
@@ -15,8 +14,7 @@ export function App() {
         <SessionScreen />
         <aside>
           <VoicePanel />
-          <ChatPanel />
-          <SessionLogPanel />
+          <SidePanel />
         </aside>
       </main>
     </div>
