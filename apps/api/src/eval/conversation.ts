@@ -86,7 +86,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
     .overrideProvider(CrmService)
     .useValue(crm)
     .overrideProvider(AgentService)
-    .useValue({ getChat: () => SESSION_ID })
+    .useValue({ getChat: () => SESSION_ID, addMessage: () => undefined, appendToLastMessage: () => undefined })
     .overrideProvider(BrowserContextManager)
     .useValue({})
     .compile();

@@ -40,7 +40,9 @@ describe('GeminiLiveClient', () => {
     handlers = {
       onAgentAudio: record('agentAudio'),
       onUserTranscript: record('userTranscript'),
+      onAgentTranscript: record('agentTranscript'),
       onInterrupted: record('interrupted'),
+      onTurnCompleted: record('turnCompleted'),
       onToolCalled: record('toolCalled'),
       onToolCallsCancelled: record('toolCallsCancelled'),
       onClosed: record('closed'),
@@ -90,6 +92,7 @@ describe('GeminiLiveClient', () => {
             },
           ],
           inputAudioTranscription: { languageCodes: ['en'] },
+          outputAudioTranscription: {},
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 500 } },
         },
       },
@@ -102,24 +105,29 @@ describe('GeminiLiveClient', () => {
     expect(received).toMatchObject([{ setup: { model: 'models/gemini-3.8-live' } }]);
   });
 
-  it('passes on user transcripts, agent audio and interruptions, in order', async () => {
+  it('passes on transcripts, agent audio, interruptions and ends of turns, in order', async () => {
     const pcm = Buffer.from([1, 2, 3, 4]);
     await connect();
 
     send({ serverContent: { inputTranscription: { text: 'Hello' } } });
     send({
       serverContent: {
+        outputTranscription: { text: 'Hi' },
         modelTurn: { parts: [{ inlineData: { data: pcm.toString('base64'), mimeType: 'audio/pcm;rate=24000' } }] },
       },
     });
 
     send({ serverContent: { interrupted: true } });
+    send({ serverContent: { outputTranscription: { text: 'Bye' }, turnComplete: true } });
 
     await vi.waitFor(() =>
       expect(calls).toEqual([
         ['userTranscript', 'Hello'],
+        ['agentTranscript', 'Hi'],
         ['agentAudio', pcm],
         ['interrupted'],
+        ['agentTranscript', 'Bye'],
+        ['turnCompleted'],
       ]),
     );
   });

@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import type { AudioChunk } from '@talkthrough/shared';
+import type { AudioChunk, ChatMessage } from '@talkthrough/shared';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
@@ -88,6 +88,15 @@ export class VoiceService {
   private createHandlers(sessionId: string, connection: VoiceConnection): GeminiLiveHandlers {
     const cancelledCallIds = new Set<string>();
     let previousTool = Promise.resolve();
+    let currentAuthor: ChatMessage['author'] | null = null;
+
+    // A transcript comes in parts. A new message starts when the author changes or the turn ends.
+    const addTranscript = (author: ChatMessage['author'], text: string) => {
+      if (!this.isCurrent(sessionId, connection)) return;
+      if (author === currentAuthor) this.agentService.appendToLastMessage(sessionId, text);
+      else this.agentService.addMessage(sessionId, { author, text });
+      currentAuthor = author;
+    };
 
     const runTool = async (call: GeminiLiveToolCall) => {
       const isNeeded = () => this.isCurrent(sessionId, connection) && !cancelledCallIds.has(call.id);
@@ -109,10 +118,17 @@ export class VoiceService {
         const chunk: AudioChunk = { pcm, sampleRate: AGENT_SAMPLE_RATE };
         this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
       },
-      onUserTranscript: () => this.sessionsService.recordActivity(sessionId),
+      onUserTranscript: (text) => {
+        this.sessionsService.recordActivity(sessionId);
+        addTranscript('user', text);
+      },
+      onAgentTranscript: (text) => addTranscript('agent', text),
       onInterrupted: () => {
         if (!this.isCurrent(sessionId, connection)) return;
         this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
+      },
+      onTurnCompleted: () => {
+        currentAuthor = null;
       },
       onToolCalled: (call) => {
         previousTool = previousTool.then(() => runTool(call));

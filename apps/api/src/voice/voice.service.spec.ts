@@ -20,6 +20,8 @@ describe('VoiceService', () => {
   const runTool = vi.fn<AgentToolsService['runTool']>();
   const connect = vi.fn<GeminiLiveClient['connect']>();
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
+  const addMessage = vi.fn<AgentService['addMessage']>();
+  const appendToLastMessage = vi.fn<AgentService['appendToLastMessage']>();
   const recordActivity = vi.fn<(sessionId: string) => void>();
   const onAgentAudio = vi.fn<(event: AgentAudioGeneratedEvent) => void>();
   let voice: VoiceService;
@@ -35,13 +37,13 @@ describe('VoiceService', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     runTool.mockReset().mockResolvedValue({ status: 'opened' });
-    for (const mock of [...Object.values(gemini), recordActivity, onAgentAudio]) mock.mockReset();
+    for (const mock of [...Object.values(gemini), addMessage, appendToLastMessage, recordActivity, onAgentAudio]) mock.mockReset();
     connect.mockReset().mockResolvedValue(gemini);
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
     const eventEmitter = new EventEmitter2();
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
     voice = new VoiceService(
-      { getChat } as unknown as AgentService,
+      { getChat, addMessage, appendToLastMessage } as unknown as AgentService,
       { definitions, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
       { connect } as unknown as GeminiLiveClient,
@@ -105,6 +107,37 @@ describe('VoiceService', () => {
 
     handlers.onUserTranscript('Hello');
     expect(recordActivity.mock.calls).toEqual([['a']]);
+  });
+
+  it('turns transcript parts into messages and starts a new one when the author changes or the turn ends', async () => {
+    const handlers = await startVoice();
+
+    handlers.onUserTranscript('Hello');
+    handlers.onUserTranscript(' there');
+    handlers.onAgentTranscript('Hi');
+    handlers.onAgentTranscript('!');
+    handlers.onTurnCompleted();
+    handlers.onAgentTranscript('The contact is saved.');
+
+    expect(addMessage.mock.calls).toEqual([
+      ['a', { author: 'user', text: 'Hello' }],
+      ['a', { author: 'agent', text: 'Hi' }],
+      ['a', { author: 'agent', text: 'The contact is saved.' }],
+    ]);
+    expect(appendToLastMessage.mock.calls).toEqual([
+      ['a', ' there'],
+      ['a', '!'],
+    ]);
+  });
+
+  it('drops late transcripts after the session ends', async () => {
+    const handlers = await startVoice();
+    voice.closeConnection(new SessionEndedEvent('a'));
+
+    handlers.onUserTranscript('Hello');
+    handlers.onAgentTranscript('Hi');
+
+    expect(addMessage).not.toHaveBeenCalled();
   });
 
   it('closes the connection when the session ends and drops its late audio', async () => {
