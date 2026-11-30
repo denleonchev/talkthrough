@@ -1,3 +1,4 @@
+import { VoiceConnectionStatus } from '@talkthrough/shared';
 import { useAudioLevel } from './useAudioLevel';
 import { useAudioPlayer } from './useAudioPlayer';
 import { type MicrophoneStatus, useMicrophone } from './useMicrophone';
@@ -11,6 +12,11 @@ const STATUS_TEXTS: Record<MicrophoneStatus, string> = {
   on: 'Microphone is on',
 };
 
+const CONNECTION_PROBLEM_TEXTS: Partial<Record<VoiceConnectionStatus, string>> = {
+  [VoiceConnectionStatus.Reconnecting]: 'Reconnecting…',
+  [VoiceConnectionStatus.Unavailable]: 'Voice is unavailable. Trying again…',
+};
+
 function MicrophoneLevel({ stream }: { stream: MediaStream }) {
   const level = useAudioLevel(stream);
 
@@ -20,7 +26,7 @@ function MicrophoneLevel({ stream }: { stream: MediaStream }) {
 export function VoicePanel() {
   const { status, stream, error, start, stop } = useMicrophone();
   const player = useAudioPlayer();
-  const { isLoggedIn, sendAudio } = useVoiceSocket({
+  const { isLoggedIn, connectionStatus, sendAudio } = useVoiceSocket({
     onAgentAudio: player.play,
     onAgentInterrupted: player.stop,
     onDisconnect: () => {
@@ -29,6 +35,10 @@ export function VoicePanel() {
     },
   });
   useMicrophoneAudio(stream, sendAudio);
+
+  // The server reconnects only while it receives audio from the microphone.
+  const connectionProblem = status === 'on' && connectionStatus && CONNECTION_PROBLEM_TEXTS[connectionStatus];
+  const statusText = connectionProblem || STATUS_TEXTS[status];
 
   const handleStart = () => {
     player.stop();
@@ -44,7 +54,7 @@ export function VoicePanel() {
       ) : (
         <button onClick={stop}>Stop</button>
       )}
-      <span role="status">{isLoggedIn ? STATUS_TEXTS[status] : 'Available after the CRM login'}</span>
+      <span role="status">{isLoggedIn ? statusText : 'Available after the CRM login'}</span>
       {stream && <MicrophoneLevel stream={stream} />}
       {error && <p role="alert">{error}</p>}
     </section>

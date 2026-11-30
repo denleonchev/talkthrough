@@ -14,6 +14,7 @@ import {
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import type { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
+import { VoiceConnectionUpdatedEvent } from './voice-connection-updated.event';
 import { VoiceConnectionRepository } from './voice-connection.repository';
 import { VoiceService } from './voice.service';
 
@@ -28,6 +29,7 @@ describe('VoiceService', () => {
   const appendToLastMessage = vi.fn<AgentService['appendToLastMessage']>();
   const recordActivity = vi.fn<(sessionId: string) => void>();
   const onAgentAudio = vi.fn<(event: AgentAudioGeneratedEvent) => void>();
+  let connectionStatuses: string[];
   let voice: VoiceService;
 
   const startVoice = async () => {
@@ -46,6 +48,11 @@ describe('VoiceService', () => {
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
     const eventEmitter = new EventEmitter2();
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
+    const statuses: string[] = [];
+    connectionStatuses = statuses;
+    eventEmitter.on(VoiceConnectionUpdatedEvent.eventName, ({ sessionId, status }: VoiceConnectionUpdatedEvent) =>
+      statuses.push(`${sessionId} ${status}`),
+    );
     voice = new VoiceService(
       { getChat, addMessage, appendToLastMessage } as unknown as AgentService,
       { definitions, runTool } as unknown as AgentToolsService,
@@ -274,15 +281,17 @@ describe('VoiceService', () => {
 
       expect(getHandles()).toEqual([undefined, 'second']);
       expect(gemini.sendText).not.toHaveBeenCalled();
+      expect(connectionStatuses).toEqual(['a connected', 'a reconnecting', 'a connected']);
     });
 
-    it('starts a new conversation at once when Gemini refuses the handle', async () => {
+    it('starts a new conversation at once when Gemini refuses the handle and tells the user about it', async () => {
       (await startVoice()).onResumptionHandleReceived('old');
       connect.mockRejectedValueOnce(new ResumptionRefusedError('session not found'));
       await closeAndReconnect();
 
       expect(getHandles()).toEqual([undefined, 'old', undefined]);
-      expect(gemini.sendText).toHaveBeenCalledTimes(1);
+      expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining('cannot remember')]]);
+      expect(connectionStatuses).toEqual(['a connected', 'a reconnecting', 'a connected']);
     });
 
     it('keeps the handle when it cannot connect for another reason', async () => {
@@ -292,7 +301,17 @@ describe('VoiceService', () => {
       await vi.advanceTimersByTimeAsync(5_000);
       voice.receiveAudio('a', chunk);
 
+      await vi.advanceTimersByTimeAsync(0);
       expect(getHandles()).toEqual([undefined, 'old', 'old']);
+      expect(connectionStatuses).toEqual(['a connected', 'a reconnecting', 'a unavailable', 'a connected']);
+    });
+
+    it('reports nothing about a connection that closes after the session ends', async () => {
+      const handlers = await startVoice();
+      voice.closeConnection(new SessionEndedEvent('a'));
+      handlers.onClosed('1000');
+
+      expect(connectionStatuses).toEqual(['a connected']);
     });
 
     it('forgets the handle when the session ends and ignores late ones', async () => {

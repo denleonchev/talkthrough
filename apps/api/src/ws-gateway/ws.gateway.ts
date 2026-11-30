@@ -26,6 +26,7 @@ import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { ScreencastService } from '../screencast/screencast.service';
 import { AgentAudioGeneratedEvent } from '../voice/agent-audio-generated.event';
 import { AgentInterruptedEvent } from '../voice/agent-interrupted.event';
+import { VoiceConnectionUpdatedEvent } from '../voice/voice-connection-updated.event';
 import { VoiceService } from '../voice/voice.service';
 
 const FRAME_CONFIRM_TIMEOUT_MS = 5_000;
@@ -74,6 +75,11 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @OnEvent(AgentInterruptedEvent.eventName)
   sendAgentInterrupted({ sessionId }: AgentInterruptedEvent) {
     this.server.to(sessionId).emit(SocketEvent.AgentInterrupted);
+  }
+
+  @OnEvent(VoiceConnectionUpdatedEvent.eventName)
+  sendVoiceConnection({ sessionId, status }: VoiceConnectionUpdatedEvent) {
+    this.server.to(sessionId).emit(SocketEvent.VoiceConnectionUpdated, status);
   }
 
   async handleConnection(socket: SessionSocket) {
