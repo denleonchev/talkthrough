@@ -1,0 +1,144 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
+import { Test } from '@nestjs/testing';
+import { vi } from 'vitest';
+import { AgentToolsService } from '../agent-tools/agent-tools.service';
+import { AgentService } from '../agent/agent.service';
+import { BrowserContextManager } from '../browser-context/browser-context.manager';
+import { CrmService, type FormField } from '../crm/crm.service';
+import { GeminiLiveClient } from '../gemini-live/gemini-live.client';
+import { SessionEndedEvent } from '../scenario/session-ended.event';
+import { AgentAudioGeneratedEvent } from '../voice/agent-audio-generated.event';
+import { VoiceModule } from '../voice/voice.module';
+import { VoiceService } from '../voice/voice.service';
+import { getSpeech } from './speech';
+
+const SESSION_ID = 'eval';
+const SAMPLE_RATE = 24_000;
+const BYTES_PER_MS = 48;
+const CHUNK_MS = 40;
+const REPLY_TIMEOUT_MS = 20_000;
+const SILENCE_AFTER_REPLY_MS = 2_000;
+const LABELS: Record<string, string> = {
+  'name.firstName': 'First Name',
+  'name.lastName': 'Last Name',
+  emailAddress: 'Email',
+  phoneNumber: 'Phone',
+  'address.addressCity': 'City',
+  description: 'Description',
+};
+
+export interface ToolCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface ConversationResult {
+  toolCalls: ToolCall[];
+  form: Record<string, string>;
+  heard: string;
+}
+
+class FakeCrm {
+  readonly form: Record<string, string> = Object.fromEntries(Object.values(LABELS).map((label) => [label, '']));
+  private readonly fields: FormField[] = Object.entries(LABELS).map(([id, label]) => ({
+    id,
+    label,
+    isRequired: label === 'Last Name',
+  }));
+  private isOpen = false;
+
+  async openContactForm() {
+    const wasOpen = this.isOpen;
+    this.isOpen = true;
+    return { wasOpen, fields: this.fields };
+  }
+
+  async readContactForm() {
+    return this.isOpen ? this.fields : null;
+  }
+
+  async fillField(_: string, fieldId: string, value: string) {
+    this.form[LABELS[fieldId]!] = value;
+    return value;
+  }
+}
+
+export async function runConversation(phrases: string[]): Promise<ConversationResult> {
+  const speeches = await Promise.all(phrases.map(getSpeech));
+  const crm = new FakeCrm();
+  const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), VoiceModule] })
+    .overrideProvider(CrmService)
+    .useValue(crm)
+    .overrideProvider(AgentService)
+    .useValue({ getChat: () => SESSION_ID })
+    .overrideProvider(BrowserContextManager)
+    .useValue({})
+    .compile();
+  moduleRef.useLogger(['error', 'warn']);
+  await moduleRef.init();
+
+  const toolCalls: ToolCall[] = [];
+  let heard = '';
+  let isClosed = false;
+  let runningTools = 0;
+  let replyEndsAt = 0;
+  const toolsService = moduleRef.get(AgentToolsService);
+  const runTool = toolsService.runTool.bind(toolsService);
+  vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args) => {
+    toolCalls.push({ name, args });
+    runningTools++;
+    return runTool(sessionId, name, args).finally(() => runningTools--);
+  });
+  const geminiClient = moduleRef.get(GeminiLiveClient);
+  const connect = geminiClient.connect.bind(geminiClient);
+  vi.spyOn(geminiClient, 'connect').mockImplementation((options, handlers) =>
+    connect(options, {
+      ...handlers,
+      onUserTranscript: (text) => {
+        heard += text;
+        handlers.onUserTranscript(text);
+      },
+      onClosed: (reason) => {
+        isClosed = true;
+        handlers.onClosed(reason);
+      },
+    }),
+  );
+  moduleRef.get(EventEmitter2).on(AgentAudioGeneratedEvent.eventName, ({ chunk }: AgentAudioGeneratedEvent) => {
+    replyEndsAt = Math.max(replyEndsAt, Date.now()) + chunk.pcm.byteLength / BYTES_PER_MS;
+  });
+
+  const voiceService = moduleRef.get(VoiceService);
+  let speech = Buffer.alloc(0);
+  const microphone = setInterval(() => {
+    const pcm = Buffer.alloc(CHUNK_MS * BYTES_PER_MS);
+    speech.copy(pcm);
+    speech = speech.subarray(pcm.length);
+    voiceService.receiveAudio(SESSION_ID, { pcm, sampleRate: SAMPLE_RATE });
+  }, CHUNK_MS);
+
+  const waitForReply = async () => {
+    while (speech.length) await delay(CHUNK_MS);
+    const askedAt = Date.now();
+    while (replyEndsAt < askedAt || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
+      if (isClosed) throw new Error('Gemini closed the connection');
+      if (replyEndsAt < askedAt && Date.now() > askedAt + REPLY_TIMEOUT_MS) throw new Error('The agent did not reply');
+      await delay(CHUNK_MS);
+    }
+  };
+
+  try {
+    await waitForReply();
+    for (const nextSpeech of speeches) {
+      heard += ' | ';
+      speech = Buffer.from(nextSpeech);
+      await waitForReply();
+    }
+    return { toolCalls, form: crm.form, heard };
+  } finally {
+    clearInterval(microphone);
+    voiceService.closeConnection(new SessionEndedEvent(SESSION_ID));
+    await moduleRef.close();
+  }
+}

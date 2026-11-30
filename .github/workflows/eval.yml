@@ -1,0 +1,40 @@
+name: Eval
+
+# Checks how the real model uses our prompt and tools, so it needs a key and its results can vary.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/eval.yml
+      - apps/api/src/agent-tools/**
+      - apps/api/src/eval/**
+      - apps/api/src/gemini-live/**
+      - apps/api/src/voice/**
+      - apps/api/vitest.eval.config.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    # Pull requests from forks don't get the key.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run eval -w apps/api
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EVAL_RUNS: 3
