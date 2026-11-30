@@ -6,12 +6,19 @@ import './app.css';
 
 export function App() {
   return (
-    <main>
-      <h1>Talkthrough</h1>
-      <VoicePanel />
-      <SessionScreen />
-      <ChatPanel />
-      <SessionLogPanel />
-    </main>
+    <div className="page">
+      <header>
+        <h1>Talkthrough</h1>
+        <p>Voice agent for EspoCRM · prototype</p>
+      </header>
+      <main>
+        <SessionScreen />
+        <aside>
+          <VoicePanel />
+          <ChatPanel />
+          <SessionLogPanel />
+        </aside>
+      </main>
+    </div>
   );
 }

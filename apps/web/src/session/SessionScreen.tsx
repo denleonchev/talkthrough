@@ -1,4 +1,5 @@
-import { FailureCode } from '@talkthrough/shared';
+import { FailureCode, SCREEN_SIZE } from '@talkthrough/shared';
+import type { CSSProperties } from 'react';
 import { LiveScreen } from './LiveScreen';
 import { type SessionStatus, useSession } from './useSession';
 import './SessionScreen.css';
@@ -14,13 +15,21 @@ const MESSAGES: Record<Exclude<SessionStatus, 'live'>, string> = {
   ended: 'The session has ended. Please reload the page.',
 };
 
+const SCREEN_STYLE = { '--screen-ratio': SCREEN_SIZE.width / SCREEN_SIZE.height } as CSSProperties;
+
 export function SessionScreen() {
   const { status, label } = useSession();
+  const isLive = status === 'live';
 
   return (
-    <div className="screen" data-status={status}>
-      <LiveScreen hidden={status !== 'live'} />
-      <p role="status">{status === 'live' ? `Session ${label}` : MESSAGES[status]}</p>
-    </div>
+    <section className="live-view" aria-label="Live view" style={SCREEN_STYLE}>
+      <div className="live-view-space">
+        <div className="live-view-screen">
+          <LiveScreen hidden={!isLive} />
+          <p role="status">{isLive ? '' : MESSAGES[status]}</p>
+        </div>
+      </div>
+      <p className="live-view-caption">{isLive && `Session ${label}`}</p>
+    </section>
   );
 }

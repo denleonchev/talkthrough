@@ -1,38 +1,72 @@
-.screen {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: min(100%, (100vh - 80px) * 1.6);
-  min-width: min(100%, 320px);
-  margin: 0 auto;
+.live-view {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 24px;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.live-view-space {
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+
+/* The largest screen that fits both the width and the height. */
+.live-view-screen {
+  position: relative;
+  width: min(100cqw, 100cqh * var(--screen-ratio));
+  aspect-ratio: var(--screen-ratio);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--color-page);
+}
+
+.live-view-screen canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--screen-ratio);
+  object-fit: contain;
+}
+
+.live-view-screen canvas[hidden] {
+  visibility: hidden;
+}
+
+.live-view-screen p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
   padding: 16px;
-  aspect-ratio: 960 / 600;
-  border: 1px solid #d5d9e0;
-  border-radius: 8px;
-  background: #fff;
   text-align: center;
 }
 
-.screen[data-status='live'] {
-  position: relative;
-  padding: 0;
-  overflow: hidden;
-}
-
-.screen canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.screen canvas[hidden] {
+.live-view-screen p:empty {
   display: none;
 }
 
-.screen[data-status='live'] p {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
+.live-view-caption {
   margin: 0;
-  font-size: 12px;
+  overflow: hidden;
+  color: var(--color-muted);
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 899px) {
+  .live-view {
+    grid-template-rows: auto 24px;
+  }
+
+  .live-view-space {
+    container-type: normal;
+  }
+
+  .live-view-screen {
+    width: 100%;
+  }
 }
