@@ -24,6 +24,12 @@ export type FailureCode = (typeof FailureCode)[keyof typeof FailureCode];
 
 export type Jpeg = ArrayBuffer | Uint8Array<ArrayBuffer>;
 
+export interface AudioChunk {
+  /** Mono, 16-bit, little-endian. */
+  pcm: ArrayBuffer;
+  sampleRate: number;
+}
+
 export interface ChatMessage {
   author: 'user' | 'agent';
   text: string;

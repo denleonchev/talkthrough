@@ -1,5 +1,6 @@
 import { useAudioLevel } from './useAudioLevel';
 import { type MicrophoneStatus, useMicrophone } from './useMicrophone';
+import { useRecordingStub } from './useRecordingStub';
 import './VoicePanel.css';
 
 const STATUS_TEXTS: Record<MicrophoneStatus, string> = {
@@ -16,10 +17,21 @@ function MicrophoneLevel({ stream }: { stream: MediaStream }) {
 
 export function VoicePanel() {
   const { status, stream, error, start, stop } = useMicrophone();
+  const { clearRecording, playRecording } = useRecordingStub(stream);
+
+  const handleStart = () => {
+    clearRecording();
+    void start();
+  };
+
+  const handleStop = () => {
+    stop();
+    playRecording();
+  };
 
   return (
     <section className="voice" aria-label="Voice">
-      <button onClick={status === 'off' ? start : stop}>{status === 'off' ? 'Start' : 'Stop'}</button>
+      <button onClick={status === 'off' ? handleStart : handleStop}>{status === 'off' ? 'Start' : 'Stop'}</button>
       <span role="status">{STATUS_TEXTS[status]}</span>
       {stream && <MicrophoneLevel stream={stream} />}
       {error && <p role="alert">{error}</p>}
