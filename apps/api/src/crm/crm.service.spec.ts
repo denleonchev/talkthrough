@@ -51,6 +51,11 @@ const crmPage = `<body></body><script>
   setTimeout(show, 300);
 </script>`;
 
+const openContactForm = async () => {
+  await moduleRef.get(CrmService).openContacts('a');
+  return moduleRef.get(CrmService).openContactForm('a');
+};
+
 it('opens the login page, then logs in to each session separately', async () => {
   let logins = 0;
   respond = (request, response) => {
@@ -95,7 +100,6 @@ const contactPage = `<body>
   <ul><li data-name="Contact"><a href="#Contact">Contacts</a></li></ul>
   <main></main>
 </body><script>
-  let formsOpened = 0;
   const label = (text, required) =>
     '<label class="control-label">' + text + (required ? ' <span class="required-sign">*</span>' : '') + '</label>';
   const cell = (name, content) => '<div class="cell" data-name="' + name + '">' + content + '</div>';
@@ -111,7 +115,6 @@ const contactPage = `<body>
     cell('description', label('Description') + '<textarea onblur="this.value = this.value.slice(0, 12)"></textarea>');
   onhashchange = () => setTimeout(() => {
     const isForm = location.hash === '#Contact/create';
-    if (isForm) formsOpened++;
     document.querySelector('main').innerHTML = isForm ? form() : '<a href="#Contact/create">Create Contact</a>';
   }, 200);
 </script>`;
@@ -121,38 +124,18 @@ it('opens the contact form and reads its visible fields, but not the ones that l
   const page = (await manager.getPage('a'))!;
   await page.goto(process.env.ESPO_URL!);
 
-  expect(await moduleRef.get(CrmService).openContactForm('a')).toEqual({
-    wasOpen: false,
-    fields: [
-      { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
-      { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
-      { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
-      { id: 'description', label: 'Description', value: '', isRequired: false },
-    ],
-  });
+  expect(await openContactForm()).toEqual([
+    { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
+    { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
+    { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+    { id: 'description', label: 'Description', value: '', isRequired: false },
+  ]);
 });
 
-it('keeps an open contact form and the values in it', async () => {
-  respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
-  const page = (await manager.getPage('a'))!;
-  await page.goto(process.env.ESPO_URL!);
-  const crmService = moduleRef.get(CrmService);
-  const { fields } = await crmService.openContactForm('a');
-  const lastName = page.getByRole('textbox', { name: 'Last Name' });
-  await lastName.fill('Petrenko');
-
-  expect(await crmService.openContactForm('a')).toEqual({
-    wasOpen: true,
-    fields: fields.map((field) => (field.label === 'Last Name' ? { ...field, value: 'Petrenko' } : field)),
-  });
-  expect(await lastName.inputValue()).toBe('Petrenko');
-  expect(await page.evaluate('formsOpened')).toBe(1);
-});
-
-it('fails to open the contact form when the session is closed', async () => {
+it('fails to open the contacts page when the session is closed', async () => {
   await manager.close('a');
 
-  await expect(moduleRef.get(CrmService).openContactForm('a')).rejects.toThrow('Session a has no page');
+  await expect(moduleRef.get(CrmService).openContacts('a')).rejects.toThrow('Session a has no page');
 });
 
 describe('frames', () => {
@@ -181,8 +164,11 @@ describe('frames', () => {
       };
     `);
 
-    await crmService.openContactForm('a');
+    await crmService.openContacts('a');
+    expect(await page.evaluate('framed')).toEqual([['Contacts', 0]]);
+    expect(await page.evaluate('clicks')).toEqual(['Contacts']);
 
+    await crmService.openContactForm('a');
     expect(await page.evaluate('framed')).toEqual([
       ['Contacts', 0],
       ['Create Contact', 1],
@@ -192,7 +178,7 @@ describe('frames', () => {
 
   it('shows frames around the filled fields together, then removes them', async () => {
     await openPage();
-    await crmService.openContactForm('a');
+    await openContactForm();
     const getFramed = () =>
       page.evaluate(() =>
         [...document.querySelectorAll('input')]
@@ -214,7 +200,7 @@ describe('frames', () => {
     await openPage();
     await page.evaluate("Element.prototype.animate = () => { throw new Error('No frames'); }");
 
-    await crmService.openContactForm('a');
+    await openContactForm();
 
     expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
   });
@@ -242,7 +228,7 @@ describe('filling in the contact form', () => {
     );
 
   it('fills fields by their ids and returns the values on the screen', async () => {
-    await crmService.openContactForm('a');
+    await openContactForm();
 
     expect(await crmService.fillField('a', 'name.firstName', 'Ivan')).toBe('Ivan');
     expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
@@ -260,7 +246,7 @@ describe('filling in the contact form', () => {
   });
 
   it('fills the right field when the form has changed since it was read', async () => {
-    const { fields } = await crmService.openContactForm('a');
+    const fields = await openContactForm();
     await page.evaluate(() => {
       const name = document.querySelector('.cell[data-name="name"]')!;
       name.parentElement!.append(name);
@@ -274,7 +260,7 @@ describe('filling in the contact form', () => {
   it('reads nothing when the form is closed', async () => {
     expect(await crmService.readContactForm('a')).toBeNull();
 
-    const { fields } = await crmService.openContactForm('a');
+    const fields = await openContactForm();
     expect(await crmService.readContactForm('a')).toEqual(fields);
   });
 });
