@@ -2,14 +2,11 @@ export const SOCKET_PATH = '/api/socket.io';
 
 export const SCREEN_SIZE = { width: 960, height: 600 };
 
-export const MESSAGE_MAX_LENGTH = 1_000;
-
 export const SocketEvent = {
   Session: 'session',
   Frame: 'frame',
   Failed: 'failed',
   ChatUpdated: 'chat-updated',
-  Message: 'message',
   UserAudioRecorded: 'user-audio-recorded',
   AgentAudioGenerated: 'agent-audio-generated',
   AgentInterrupted: 'agent-interrupted',
@@ -53,6 +50,5 @@ export interface ServerToClientEvents {
 }
 
 export interface ClientToServerEvents {
-  [SocketEvent.Message]: (text: string) => void;
   [SocketEvent.UserAudioRecorded]: (chunk: AudioChunk) => void;
 }
