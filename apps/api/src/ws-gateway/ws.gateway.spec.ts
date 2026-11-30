@@ -415,6 +415,26 @@ describe('audio', () => {
     expect(second.audio).toEqual([]);
   });
 
+  it('tells only the page of the session about an interruption, after the audio before it', async () => {
+    const first = await connectAndLogIn();
+    const second = await connectAndLogIn();
+    const received: string[] = [];
+    const onOtherInterrupted = vi.fn();
+    first.socket.on(SocketEvent.AgentAudioGenerated, () => received.push('audio'));
+    first.socket.on(SocketEvent.AgentInterrupted, () => received.push('interrupted'));
+    second.socket.on(SocketEvent.AgentInterrupted, onOtherInterrupted);
+    first.socket.emit(SocketEvent.UserAudioRecorded, userChunk);
+    await vi.waitFor(() => expect(connectGemini).toHaveBeenCalledTimes(1));
+    const handlers = connectGemini.mock.calls[0]![1];
+
+    handlers.onAgentAudio(agentPcm);
+    handlers.onInterrupted();
+    handlers.onAgentAudio(agentPcm);
+
+    await vi.waitFor(() => expect(received).toEqual(['audio', 'interrupted', 'audio']));
+    expect(onOtherInterrupted).not.toHaveBeenCalled();
+  });
+
   it('closes the voice connection when the session ends', async () => {
     const { socket, sessionId } = await connectAndLogIn();
     socket.emit(SocketEvent.UserAudioRecorded, userChunk);

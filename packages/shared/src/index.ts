@@ -12,6 +12,7 @@ export const SocketEvent = {
   Message: 'message',
   UserAudioRecorded: 'user-audio-recorded',
   AgentAudioGenerated: 'agent-audio-generated',
+  AgentInterrupted: 'agent-interrupted',
 } as const;
 
 export const FailureCode = {
@@ -48,6 +49,7 @@ export interface ServerToClientEvents {
   [SocketEvent.Failed]: (code: FailureCode) => void;
   [SocketEvent.ChatUpdated]: (chat: Chat | null) => void;
   [SocketEvent.AgentAudioGenerated]: (chunk: AudioChunk) => void;
+  [SocketEvent.AgentInterrupted]: () => void;
 }
 
 export interface ClientToServerEvents {
