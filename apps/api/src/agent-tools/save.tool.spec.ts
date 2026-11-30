@@ -40,7 +40,7 @@ it.each([
 
   expect(await running).toEqual({ status: outcome });
   expect(saveStates.get('a')).toBe(state);
-  await vi.advanceTimersByTimeAsync(3_000);
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(onFinished).not.toHaveBeenCalled();
 });
 
@@ -52,9 +52,9 @@ it('returns that the contact is not saved when Save could not be clicked', async
   expect(saveStates.get('a')).toBeUndefined();
 });
 
-it('reports the result later when the save takes more than 3 seconds', async () => {
+it('reports the result later when the save takes more than 5 seconds', async () => {
   const running = tool.run('a');
-  await vi.advanceTimersByTimeAsync(3_000);
+  await vi.advanceTimersByTimeAsync(5_000);
 
   expect(await running).toEqual({ status: 'started' });
   expect(saveStates.get('a')).toBe(SaveState.Saving);

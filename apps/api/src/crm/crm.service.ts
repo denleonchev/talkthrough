@@ -10,6 +10,7 @@ const SAVE_TIMEOUT_MS = 15_000;
 const FRAME_BEFORE_CLICK_MS = 600;
 const PAUSE_ON_CONTACTS_MS = 1_000;
 const FRAME_BEFORE_CREATE_CLICK_MS = 1_000;
+const FRAME_BEFORE_SAVE_CLICK_MS = 1_000;
 const FRAME_AFTER_FILL_MS = 2_500;
 const CONTACT_FORM_HASH = '#Contact/create';
 const SAVED_CONTACT_HASH = '#Contact/view/';
@@ -109,7 +110,7 @@ export class CrmService {
         const fields = await this.readFields(page);
         const saveButton = page.getByRole('button', { name: 'Save', exact: true });
         await saveButton.click({ trial: true, ...timeLeft() });
-        await this.showBeforeClick(saveButton);
+        await this.showBeforeClick(saveButton, FRAME_BEFORE_SAVE_CLICK_MS);
         // An old error can stay on the screen and must not be taken for the result of this save.
         await page.locator(ERROR_NOTIFICATION).evaluateAll((errors) => {
           for (const error of errors) error.setAttribute('data-old', '');
@@ -136,7 +137,7 @@ export class CrmService {
     await target.click(timeLeft());
   }
 
-  private async showBeforeClick(target: Locator, frameMs = FRAME_BEFORE_CLICK_MS) {
+  private async showBeforeClick(target: Locator, frameMs: number) {
     await this.tryToShowFrame(target, frameMs);
     await target.page().waitForTimeout(frameMs);
   }
