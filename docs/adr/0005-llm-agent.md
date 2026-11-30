@@ -1,13 +1,12 @@
 # 5. Voice agent on Gemini Live
 
 - Gemini Live API for speech in and out and tool calls; key and model from env. Our server relays the audio and runs the tools.
-- The page shows a full reply, then plays it; interruptions stop the audio. No speech before tool calls.
-- Blocking tools check the screen: `open_contact_form`, `read_form`, `fill_fields`, `read_back`, `save`. Time and action limits per turn; after an interruption, only the current action finishes.
-- `read_back` returns the form's values; the agent says them and asks for a yes. Code allows `save` only after a `read_back` with no `fill_fields` since. The model decides whether the user said yes; the eval checks that it waits.
-- `save` waits up to 5 s for the result, including 1 s with a frame around the button. If it takes longer or the user interrupts, the result follows in a message. An unclear save is never retried.
-- If the connection closes, the server resumes the conversation with Gemini's session resumption handle. If Gemini refuses the handle, a new conversation starts.
-- Before the connection limit, but not during Save, the server pauses. The user continues in a resumed connection.
+- The page plays audio and shows both sides' text as they arrive; interruptions stop the audio. No speech before tool calls, so the agent explains its steps afterwards, in detail only for the first contact.
+- Blocking tools run one at a time: `open_contact_form`, `read_form`, `fill_fields`, `read_back`, `save`. After an interruption, the current action finishes, and calls that Gemini cancelled don't start.
+- `read_back` returns the form's values; the agent says them and asks for a yes. Code allows `save` only after a successful `read_back` with no `open_contact_form` or `fill_fields` call since. The model decides whether the user said yes; the eval checks that it waits.
+- `save` waits up to 5 s for the result, including 1 s with a frame around the button. If it takes longer or the user interrupts, the result follows in a message. No tool runs during a save. After an unclear save, `save` is refused until a new form opens.
+- If the connection closes, the server resumes the conversation with Gemini's session resumption handle. If Gemini refuses the handle, a new conversation starts. The page shows connection problems.
 
 **Why:** built-in interruptions, no separate speech services. Gemini can cut off speech before tool calls and cancel a running `save` call.
 
-**Limit:** one provider, in preview. Full text first delays audio. Speech can be misheard, so the user checks the CRM screen. The model can take another answer for a yes.
+**Limit:** one provider, in preview; English only. Speech can be misheard, so the user checks the CRM screen. The model can take another answer for a yes. A late save result can cut off the agent. Gemini can repeat a tool call after a lost connection; the save rules guard against a second save.
