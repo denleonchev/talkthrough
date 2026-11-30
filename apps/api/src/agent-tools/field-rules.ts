@@ -12,7 +12,7 @@ interface FieldRules {
 const countDigits = (phone: string) => phone.replace(/\D/g, '').length;
 
 const checkEmail = (email: string): PreparedValue =>
-  EMAIL.test(email) ? { value: email } : { problem: 'An email needs Latin letters, @ and a full domain.' };
+  EMAIL.test(email) ? { value: email } : { problem: 'The email is incomplete or invalid. Ask the user to say the whole email.' };
 
 const cleanPhone = (phone: string): PreparedValue => {
   const value = phone.replace(PHONE_SEPARATORS, '');

@@ -84,7 +84,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
 
   const toolCalls: ToolCall[] = [];
   let heard = '';
-  let isClosed = false;
+  let closeReason: string | null = null;
   let runningTools = 0;
   let replyEndsAt = 0;
   const toolsService = moduleRef.get(AgentToolsService);
@@ -104,7 +104,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
         handlers.onUserTranscript(text);
       },
       onClosed: (reason) => {
-        isClosed = true;
+        closeReason = reason;
         handlers.onClosed(reason);
       },
     }),
@@ -126,7 +126,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
     while (speech.length) await delay(CHUNK_MS);
     const askedAt = Date.now();
     while (replyEndsAt < askedAt || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
-      if (isClosed) throw new Error('Gemini closed the connection');
+      if (closeReason !== null) throw new Error(`Gemini closed the connection: ${closeReason}`);
       if (replyEndsAt < askedAt && Date.now() > askedAt + REPLY_TIMEOUT_MS) throw new Error('The agent did not reply');
       await delay(CHUNK_MS);
     }

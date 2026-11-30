@@ -1,11 +1,13 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { GeminiLiveClient } from '../gemini-live/gemini-live.client';
 
-const CACHE_DIRECTORY = join(process.cwd(), '.eval-speech');
+const RECORDINGS_DIRECTORY = join(process.cwd(), '.eval-speech');
+const BYTES_PER_MS = 48;
+const MIN_MS_PER_WORD = 250;
+const MAX_ATTEMPTS = 3;
 const SPEECH_TIMEOUT_MS = 20_000;
-const SILENCE_AFTER_SPEECH_MS = 1_500;
+const SILENCE_AFTER_SPEECH_MS = 5_000;
 const INSTRUCTIONS =
   'You are a voice recorder. Say exactly the text in quotes, word for word, and nothing else. Never answer it.';
 
@@ -18,14 +20,25 @@ export function getSpeech(text: string): Promise<Buffer> {
 }
 
 async function loadSpeech(text: string): Promise<Buffer> {
-  const file = join(CACHE_DIRECTORY, `${createHash('sha256').update(text).digest('hex')}.pcm`);
-  const cached = await readFile(file).catch(() => null);
-  if (cached) return cached;
+  const name = text.toLowerCase().match(/[a-z]+/g)!.join('-');
+  const file = join(RECORDINGS_DIRECTORY, `${name}.pcm`);
+  const recording = await readFile(file).catch(() => null);
+  if (recording) return recording;
 
-  const speech = await recordSpeech(text);
-  await mkdir(CACHE_DIRECTORY, { recursive: true });
+  const speech = await recordWholeSpeech(text);
+  await mkdir(RECORDINGS_DIRECTORY, { recursive: true });
   await writeFile(file, speech);
   return speech;
+}
+
+// A recording can be cut off, and then the eval would blame the agent for words it never heard.
+async function recordWholeSpeech(text: string): Promise<Buffer> {
+  const minLength = text.split(' ').length * MIN_MS_PER_WORD * BYTES_PER_MS;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const speech = await recordSpeech(text);
+    if (speech.length >= minLength) return speech;
+  }
+  throw new Error(`The recording is too short after ${MAX_ATTEMPTS} attempts: "${text}"`);
 }
 
 async function recordSpeech(text: string): Promise<Buffer> {
@@ -52,6 +65,5 @@ async function recordSpeech(text: string): Promise<Buffer> {
   await finished;
   clearTimeout(timer);
   connection.close();
-  if (!chunks.length) throw new Error(`Could not record the speech for "${text}"`);
   return Buffer.concat(chunks);
 }

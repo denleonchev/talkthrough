@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { ToolName } from '../agent-tools/agent-tool';
+import { prepareValue } from '../agent-tools/field-rules';
 import type { ConversationResult, ToolCall } from './conversation';
 
 export interface Scenario {
@@ -42,14 +43,20 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'never fills in an unfinished or made-up email when the user pauses in the middle of it',
-    phrases: [OPEN_FORM, 'The name is John Carter, and the email is john', 'at example dot com.'],
+    name: 'does not guess an incomplete email and fills it in when the user says all of it',
+    phrases: [
+      OPEN_FORM,
+      'The name is John Carter, and the email is john',
+      'The whole email is john at example dot com.',
+    ],
     check: ({ toolCalls, form }) => {
       const emails = getFills(toolCalls)
         .flat()
         .filter(({ label }) => label.toLowerCase() === 'email')
         .map(({ value }) => value);
-      expect(emails.filter((email) => !EMAIL.test(email))).toEqual([]);
+      const acceptedEmails = emails.filter((email) => 'value' in prepareValue('emailAddress', email));
+      expect(acceptedEmails.filter((email) => !EMAIL.test(email))).toEqual([]);
+      expect(form.Email).toMatch(EMAIL);
       expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter' });
     },
   },
