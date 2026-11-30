@@ -11,6 +11,7 @@ interface Voice {
   error: string | null;
   isLoggedIn: boolean;
   connectionStatus: VoiceConnectionStatus | null;
+  isAgentSpeaking: boolean;
   /** Stays true after Stop. */
   hasStarted: boolean;
   start: () => void;
@@ -48,6 +49,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         error: microphone.error,
         isLoggedIn,
         connectionStatus,
+        isAgentSpeaking: player.isPlaying,
         hasStarted,
         start,
         stop: microphone.stop,
