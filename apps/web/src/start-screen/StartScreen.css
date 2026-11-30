@@ -1,0 +1,51 @@
+.start-screen {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  background: rgb(31 36 48 / 80%);
+  color: #fff;
+}
+
+.start-screen-content {
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+  gap: 16px;
+  height: 100%;
+  padding: 16px;
+  overflow-y: auto;
+  text-align: center;
+}
+
+.start-screen h2 {
+  max-width: 480px;
+  margin: 0;
+  font-size: 20px;
+  text-wrap: balance;
+}
+
+.start-screen button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 24px;
+}
+
+.start-screen small {
+  max-width: 480px;
+  font-size: 12px;
+}
+
+@container (max-height: 280px) {
+  .start-screen-content {
+    gap: 8px;
+  }
+
+  .start-screen h2 {
+    font-size: 14px;
+  }
+
+  .start-screen button {
+    padding: 8px 16px;
+  }
+}

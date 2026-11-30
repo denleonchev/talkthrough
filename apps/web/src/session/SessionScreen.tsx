@@ -1,5 +1,7 @@
 import { FailureCode, SCREEN_SIZE } from '@talkthrough/shared';
 import type { CSSProperties } from 'react';
+import { StartScreen } from '../start-screen/StartScreen';
+import { useVoice } from '../voice/VoiceProvider';
 import { LiveScreen } from './LiveScreen';
 import { type SessionStatus, useSession } from './useSession';
 import './SessionScreen.css';
@@ -19,14 +21,18 @@ const SCREEN_STYLE = { '--screen-ratio': SCREEN_SIZE.width / SCREEN_SIZE.height 
 
 export function SessionScreen() {
   const { status, label } = useSession();
+  const { hasStarted } = useVoice();
   const isLive = status === 'live';
+  const isLoading = status === 'connecting' || status === 'opening';
+  const isStartScreenShown = !hasStarted && (isLive || isLoading);
 
   return (
     <section className="live-view" aria-label="Live view" style={SCREEN_STYLE}>
       <div className="live-view-space">
         <div className="live-view-screen">
           <LiveScreen hidden={!isLive} />
-          <p role="status">{isLive ? '' : MESSAGES[status]}</p>
+          <p role="status">{isLive || isStartScreenShown ? '' : MESSAGES[status]}</p>
+          {isStartScreenShown && <StartScreen waitingText={isLive ? null : MESSAGES[status]} />}
         </div>
       </div>
       <p className="live-view-caption">{isLive && `Session ${label}`}</p>

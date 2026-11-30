@@ -20,6 +20,7 @@ The agent creates a new contact in EspoCRM, from start to finish.
 ## In scope
 
 - One web page, opened by a link. No install.
+- A start screen: what the agent does, an example phrase and a button that starts the conversation.
 - A live view of the CRM screen on the page.
 - Voice in and voice out, in the language the user picks on the page. The list shows only languages we have tested. English is the default.
 - Subtitles: the page shows what the user said and what the agent said.
