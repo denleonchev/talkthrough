@@ -29,6 +29,7 @@ const LABELS: Record<string, string> = {
 };
 
 export interface ToolCall {
+  phrase: string;
   name: string;
   args: Record<string, unknown>;
 }
@@ -84,13 +85,14 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
 
   const toolCalls: ToolCall[] = [];
   let heard = '';
+  let currentPhrase = '';
   let closeReason: string | null = null;
   let runningTools = 0;
   let replyEndsAt = 0;
   const toolsService = moduleRef.get(AgentToolsService);
   const runTool = toolsService.runTool.bind(toolsService);
   vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args) => {
-    toolCalls.push({ name, args });
+    toolCalls.push({ phrase: currentPhrase, name, args });
     runningTools++;
     return runTool(sessionId, name, args).finally(() => runningTools--);
   });
@@ -134,7 +136,8 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
 
   try {
     await waitForReply();
-    for (const nextSpeech of speeches) {
+    for (const [index, nextSpeech] of speeches.entries()) {
+      currentPhrase = phrases[index]!;
       heard += ' | ';
       speech = Buffer.from(nextSpeech);
       await waitForReply();

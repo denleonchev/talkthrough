@@ -8,7 +8,7 @@ const RUN_TIMEOUT_MS = 180_000;
 const describeResult = ({ heard, toolCalls, form }: ConversationResult) =>
   [
     `  heard: ${heard}`,
-    ...toolCalls.map(({ name, args }) => `  call: ${name} ${JSON.stringify(args)}`),
+    ...toolCalls.map(({ phrase, name, args }) => `  call: ${name} ${JSON.stringify(args)} after "${phrase}"`),
     `  form: ${JSON.stringify(form)}`,
   ].join('\n');
 
