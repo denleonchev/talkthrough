@@ -1,8 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import type { AudioChunk } from '@talkthrough/shared';
+import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { AgentService } from '../agent/agent.service';
-import { GeminiLiveClient, type GeminiLiveHandlers } from '../gemini-live/gemini-live.client';
+import {
+  GeminiLiveClient,
+  type GeminiLiveHandlers,
+  type GeminiLiveToolCall,
+} from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
@@ -15,10 +20,13 @@ const AGENT_SAMPLE_RATE = 24_000;
 const RECONNECT_DELAY_MS = 5_000;
 const LANGUAGE_CODE = 'en';
 const GREETING_REQUEST = 'The user has just joined. Greet them in one sentence.';
-const INSTRUCTIONS = `You are a voice guide. You will help new users create a contact in EspoCRM.
+const INSTRUCTIONS = `You are a voice guide. You help new users create a contact in EspoCRM.
 Speak only English, in one or two short sentences. Do not use lists.
-You cannot see or use the CRM yet. Never say that you opened, filled in or saved anything.
-If the user asks you to create a contact, say that you cannot do it yet.
+When the user asks you to create a contact, call open_contact_form. Never speak before a tool call.
+If it returns "opened" or "already_open", say that the form is on the screen, name the required fields and give one or two examples of optional fields. If it returns anything else, say that you could not open the form.
+Never say that the form is open before the tool returns. Use only the field names it returns.
+The user can only watch the CRM screen. Never ask them to click, type, fill in or save anything there.
+You cannot fill in or save the form yet. If the user gives details or asks you to fill in or save it, say so. Never say that you filled in, saved or created anything.
 Remember what the user says, such as names. If they ask about this conversation, answer from what was actually said. If it was not mentioned, say so.
 If the user asks about anything unrelated to contacts or this conversation, say that you will only help create contacts.`;
 
@@ -28,6 +36,7 @@ export class VoiceService {
 
   constructor(
     private readonly agentService: AgentService,
+    private readonly agentToolsService: AgentToolsService,
     private readonly sessionsService: SessionsService,
     private readonly geminiLiveClient: GeminiLiveClient,
     private readonly voiceConnectionRepository: VoiceConnectionRepository,
@@ -54,7 +63,7 @@ export class VoiceService {
     this.voiceConnectionRepository.add(sessionId, connection);
     try {
       const gemini = await this.geminiLiveClient.connect(
-        { instructions: INSTRUCTIONS, languageCode: LANGUAGE_CODE },
+        { instructions: INSTRUCTIONS, languageCode: LANGUAGE_CODE, tools: this.agentToolsService.tools },
         this.createHandlers(sessionId, connection),
       );
       if (!this.isCurrent(sessionId, connection)) {
@@ -70,6 +79,18 @@ export class VoiceService {
   }
 
   private createHandlers(sessionId: string, connection: VoiceConnection): GeminiLiveHandlers {
+    const cancelledCallIds = new Set<string>();
+    let previousTool = Promise.resolve();
+
+    const runTool = async (call: GeminiLiveToolCall) => {
+      const isNeeded = () => this.isCurrent(sessionId, connection) && !cancelledCallIds.has(call.id);
+      if (!isNeeded()) return;
+      this.sessionsService.recordActivity(sessionId);
+      const result = await this.agentToolsService.runTool(sessionId, call.name);
+      this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
+      if (isNeeded()) connection.gemini?.sendToolResult(call, result);
+    };
+
     return {
       onAgentAudio: (pcm) => {
         if (!this.isCurrent(sessionId, connection)) return;
@@ -81,6 +102,10 @@ export class VoiceService {
         if (!this.isCurrent(sessionId, connection)) return;
         this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
       },
+      onToolCalled: (call) => {
+        previousTool = previousTool.then(() => runTool(call));
+      },
+      onToolCallsCancelled: (callIds) => callIds.forEach((id) => cancelledCallIds.add(id)),
       onClosed: (reason) => {
         this.logger.warn({ sessionId, reason }, 'Gemini closed the voice connection');
         this.allowReconnectLater(sessionId, connection);

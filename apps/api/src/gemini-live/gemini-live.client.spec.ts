@@ -6,7 +6,11 @@ import { type WebSocket, WebSocketServer } from 'ws';
 import { GeminiLiveClient, type GeminiLiveHandlers } from './gemini-live.client';
 
 const API_KEY = 'secret-key';
-const options = { instructions: 'Help the user', languageCode: 'en' };
+const options = {
+  instructions: 'Help the user',
+  languageCode: 'en',
+  tools: [{ name: 'open_form', description: 'Opens the form' }],
+};
 
 describe('GeminiLiveClient', () => {
   let httpServer: Server;
@@ -37,6 +41,8 @@ describe('GeminiLiveClient', () => {
       onAgentAudio: record('agentAudio'),
       onUserTranscript: record('userTranscript'),
       onInterrupted: record('interrupted'),
+      onToolCalled: record('toolCalled'),
+      onToolCallsCancelled: record('toolCallsCancelled'),
       onClosed: record('closed'),
     };
     httpServer = createServer();
@@ -76,6 +82,13 @@ describe('GeminiLiveClient', () => {
           model: 'models/other-live-model',
           generationConfig: { responseModalities: ['AUDIO'] },
           systemInstruction: { parts: [{ text: 'Help the user' }] },
+          tools: [
+            {
+              functionDeclarations: [
+                { name: 'open_form', description: 'Opens the form', behavior: 'BLOCKING' },
+              ],
+            },
+          ],
           inputAudioTranscription: { languageCodes: ['en'] },
           realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: 500 } },
         },
@@ -107,6 +120,27 @@ describe('GeminiLiveClient', () => {
         ['userTranscript', 'Hello'],
         ['agentAudio', pcm],
         ['interrupted'],
+      ]),
+    );
+  });
+
+  it('passes on tool calls and cancellations, and sends back the result', async () => {
+    const connection = await connect();
+
+    send({ toolCall: { functionCalls: [{ id: '1', name: 'open_form', args: {} }, { id: '2', name: 'other' }] } });
+    send({ toolCallCancellation: { ids: ['2'] } });
+
+    await vi.waitFor(() =>
+      expect(calls).toEqual([
+        ['toolCalled', { id: '1', name: 'open_form' }],
+        ['toolCalled', { id: '2', name: 'other' }],
+        ['toolCallsCancelled', ['2']],
+      ]),
+    );
+    connection.sendToolResult({ id: '1', name: 'open_form' }, { status: 'opened' });
+    await vi.waitFor(() =>
+      expect(received.slice(1)).toEqual([
+        { toolResponse: { functionResponses: [{ id: '1', name: 'open_form', response: { status: 'opened' } }] } },
       ]),
     );
   });

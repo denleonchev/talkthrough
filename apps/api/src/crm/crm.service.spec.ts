@@ -86,3 +86,63 @@ it('logs no error when the session closes while EspoCRM is loading', async () =>
   await failed;
   expect(logError).not.toHaveBeenCalled();
 });
+
+const contactPage = `<body>
+  <ul><li data-name="Contact"><a href="#Contact">Contacts</a></li></ul>
+  <main></main>
+</body><script>
+  let formsOpened = 0;
+  const label = (text, required) =>
+    '<label class="control-label">' + text + (required ? ' <span class="required-sign">*</span>' : '') + '</label>';
+  const cell = (name, content) => '<div class="cell" data-name="' + name + '">' + content + '</div>';
+  const form = () =>
+    cell('name', label('Name', true) +
+      '<div class="selectize-input"><input type="text"></div>' +
+      '<input type="text" data-name="firstName" placeholder="First Name">' +
+      '<input type="text" data-name="lastName" placeholder="Last Name">') +
+    cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
+    cell('emailAddress', label('Email') + '<input type="email">') +
+    cell('hiddenField', label('Hidden') + '<input type="text" style="display: none">') +
+    cell('description', label('Description') + '<textarea></textarea>');
+  onhashchange = () => setTimeout(() => {
+    const isForm = location.hash === '#Contact/create';
+    if (isForm) formsOpened++;
+    document.querySelector('main').innerHTML = isForm ? form() : '<a href="#Contact/create">Create Contact</a>';
+  }, 200);
+</script>`;
+
+it('opens the contact form and reads its visible fields, but not the ones that link to other records', async () => {
+  respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
+  const page = (await manager.getPage('a'))!;
+  await page.goto(process.env.ESPO_URL!);
+
+  expect(await moduleRef.get(CrmService).openContactForm('a')).toEqual({
+    wasOpen: false,
+    fields: [
+      { label: 'First Name', isRequired: false },
+      { label: 'Last Name', isRequired: true },
+      { label: 'Email', isRequired: false },
+      { label: 'Description', isRequired: false },
+    ],
+  });
+});
+
+it('keeps an open contact form and the values in it', async () => {
+  respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
+  const page = (await manager.getPage('a'))!;
+  await page.goto(process.env.ESPO_URL!);
+  const crmService = moduleRef.get(CrmService);
+  const { fields } = await crmService.openContactForm('a');
+  const lastName = page.getByRole('textbox', { name: 'Last Name' });
+  await lastName.fill('Petrenko');
+
+  expect(await crmService.openContactForm('a')).toEqual({ wasOpen: true, fields });
+  expect(await lastName.inputValue()).toBe('Petrenko');
+  expect(await page.evaluate('formsOpened')).toBe(1);
+});
+
+it('fails to open the contact form when the session is closed', async () => {
+  await manager.close('a');
+
+  await expect(moduleRef.get(CrmService).openContactForm('a')).rejects.toThrow('Session a has no page');
+});

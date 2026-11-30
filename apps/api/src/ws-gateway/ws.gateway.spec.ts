@@ -31,7 +31,7 @@ let app: INestApplication;
 let clients: ClientSocket[];
 let logIn: MockInstance<CrmService['logIn']>;
 
-const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), close: vi.fn() };
+const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), sendToolResult: vi.fn(), close: vi.fn() };
 const connectGemini = vi.fn<GeminiLiveClient['connect']>();
 
 const connect = (previousId?: string, { autoConfirm = true } = {}) => {
