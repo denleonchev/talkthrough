@@ -2,8 +2,9 @@ import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Chat } from '@talkthrough/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AgentToolsService } from '../agent-tools/agent-tools.service';
 import type { AgentService } from '../agent/agent.service';
-import type { GeminiLiveClient } from '../gemini-live/gemini-live.client';
+import type { GeminiLiveClient, GeminiLiveToolResult } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import type { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
@@ -12,7 +13,9 @@ import { VoiceService } from './voice.service';
 
 describe('VoiceService', () => {
   const chunk = { pcm: Buffer.from([1, 2]), sampleRate: 48_000 };
-  const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), close: vi.fn() };
+  const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), sendToolResult: vi.fn(), close: vi.fn() };
+  const tools = [{ name: 'open_form', description: 'Opens the form' }];
+  const runTool = vi.fn<AgentToolsService['runTool']>();
   const connect = vi.fn<GeminiLiveClient['connect']>();
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
   const recordActivity = vi.fn<(sessionId: string) => void>();
@@ -28,6 +31,8 @@ describe('VoiceService', () => {
   beforeEach(() => {
     vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    runTool.mockReset().mockResolvedValue({ status: 'opened' });
     for (const mock of [...Object.values(gemini), recordActivity, onAgentAudio]) mock.mockReset();
     connect.mockReset().mockResolvedValue(gemini);
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
@@ -35,6 +40,7 @@ describe('VoiceService', () => {
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
     voice = new VoiceService(
       { getChat } as unknown as AgentService,
+      { tools, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
       { connect } as unknown as GeminiLiveClient,
       new VoiceConnectionRepository(),
@@ -56,6 +62,7 @@ describe('VoiceService', () => {
 
     expect(gemini.sendAudio.mock.calls).toEqual([[chunk]]);
     expect(connect).toHaveBeenCalledTimes(1);
+    expect(connect.mock.calls[0]![0].tools).toBe(tools);
   });
 
   it('opens a separate connection for each session', async () => {
@@ -118,6 +125,62 @@ describe('VoiceService', () => {
 
     await vi.waitFor(() => expect(gemini.close).toHaveBeenCalledTimes(1));
     expect(gemini.sendText).not.toHaveBeenCalled();
+  });
+
+  describe('tools', () => {
+    const first = { id: '1', name: 'open_form' };
+    const second = { id: '2', name: 'open_form' };
+    let finishFirst: (result: GeminiLiveToolResult) => void;
+
+    beforeEach(() => {
+      runTool.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+    });
+
+    it('runs tools one at a time, returns their results and counts them as activity', async () => {
+      const handlers = await startVoice();
+
+      handlers.onToolCalled(first);
+      handlers.onToolCalled(second);
+      await vi.waitFor(() => expect(runTool.mock.calls).toEqual([['a', 'open_form']]));
+      expect(recordActivity).toHaveBeenCalledTimes(1);
+      finishFirst({ status: 'opened' });
+
+      await vi.waitFor(() =>
+        expect(gemini.sendToolResult.mock.calls).toEqual([
+          [first, { status: 'opened' }],
+          [second, { status: 'opened' }],
+        ]),
+      );
+      expect(recordActivity).toHaveBeenCalledTimes(2);
+    });
+
+    it('finishes the current tool after an interruption, but starts no new one and sends no result', async () => {
+      const handlers = await startVoice();
+      handlers.onToolCalled(first);
+      handlers.onToolCalled(second);
+      await vi.waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+
+      handlers.onToolCallsCancelled(['1', '2']);
+      finishFirst({ status: 'opened' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(runTool).toHaveBeenCalledTimes(1);
+      expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
+
+    it('starts no new tool and sends no result after the session ends', async () => {
+      const handlers = await startVoice();
+      handlers.onToolCalled(first);
+      handlers.onToolCalled(second);
+      await vi.waitFor(() => expect(runTool).toHaveBeenCalledTimes(1));
+
+      voice.closeConnection(new SessionEndedEvent('a'));
+      finishFirst({ status: 'opened' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(runTool).toHaveBeenCalledTimes(1);
+      expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
   });
 
   it.each(['fails to open', 'is closed by Gemini'])('connects again only after 5 seconds if it %s', async (reason) => {

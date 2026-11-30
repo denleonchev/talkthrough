@@ -1,4 +1,4 @@
-import { GoogleGenAI, type LiveConnectConfig, type LiveServerMessage, Modality, type Session } from '@google/genai';
+import { Behavior, GoogleGenAI, type LiveConnectConfig, type LiveServerMessage, Modality, type Session } from '@google/genai';
 import { Injectable, Logger } from '@nestjs/common';
 import type { AudioChunk } from '@talkthrough/shared';
 
@@ -16,21 +16,37 @@ const ConnectionStatus = {
 
 type ConnectionStatus = (typeof ConnectionStatus)[keyof typeof ConnectionStatus];
 
+export interface GeminiLiveTool {
+  name: string;
+  description: string;
+}
+
+export interface GeminiLiveToolCall {
+  id: string;
+  name: string;
+}
+
+export type GeminiLiveToolResult = Record<string, unknown>;
+
 export interface GeminiLiveOptions {
   instructions: string;
   languageCode: string;
+  tools: GeminiLiveTool[];
 }
 
 export interface GeminiLiveHandlers {
   onAgentAudio: (pcm: Buffer<ArrayBuffer>) => void;
   onUserTranscript: (text: string) => void;
   onInterrupted: () => void;
+  onToolCalled: (call: GeminiLiveToolCall) => void;
+  onToolCallsCancelled: (callIds: string[]) => void;
   onClosed: (reason: string) => void;
 }
 
 export interface GeminiLiveConnection {
   sendAudio: (chunk: AudioChunk) => void;
   sendText: (text: string) => void;
+  sendToolResult: (call: GeminiLiveToolCall, result: GeminiLiveToolResult) => void;
   close: () => void;
 }
 
@@ -81,6 +97,9 @@ export class GeminiLiveClient {
         sendText: (text) => {
           if (!isClosed()) session.sendRealtimeInput({ text });
         },
+        sendToolResult: ({ id, name }, result) => {
+          if (!isClosed()) session.sendToolResponse({ functionResponses: [{ id, name, response: result }] });
+        },
         close: () => {
           if (isClosed()) return;
           status = ConnectionStatus.Closed;
@@ -93,10 +112,11 @@ export class GeminiLiveClient {
     }
   }
 
-  private buildConfig({ instructions, languageCode }: GeminiLiveOptions): LiveConnectConfig {
+  private buildConfig({ instructions, languageCode, tools }: GeminiLiveOptions): LiveConnectConfig {
     return {
       responseModalities: [Modality.AUDIO],
       systemInstruction: instructions,
+      tools: [{ functionDeclarations: tools.map((tool) => ({ ...tool, behavior: Behavior.BLOCKING })) }],
       inputAudioTranscription: { languageCodes: [languageCode] },
       realtimeInputConfig: { automaticActivityDetection: { silenceDurationMs: SILENCE_BEFORE_REPLY_MS } },
     };
@@ -120,11 +140,18 @@ export class GeminiLiveClient {
     }
   }
 
-  private handleMessage({ serverContent }: LiveServerMessage, handlers: GeminiLiveHandlers) {
+  private handleMessage(
+    { serverContent, toolCall, toolCallCancellation }: LiveServerMessage,
+    handlers: GeminiLiveHandlers,
+  ) {
+    if (toolCallCancellation?.ids) handlers.onToolCallsCancelled(toolCallCancellation.ids);
     if (serverContent?.interrupted) handlers.onInterrupted();
     if (serverContent?.inputTranscription?.text) handlers.onUserTranscript(serverContent.inputTranscription.text);
     for (const { inlineData } of serverContent?.modelTurn?.parts ?? []) {
       if (inlineData?.data) handlers.onAgentAudio(Buffer.from(inlineData.data, 'base64'));
+    }
+    for (const { id, name } of toolCall?.functionCalls ?? []) {
+      if (id && name) handlers.onToolCalled({ id, name });
     }
   }
 
