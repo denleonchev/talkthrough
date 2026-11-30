@@ -187,6 +187,21 @@ describe('VoiceService', () => {
       expect(gemini.sendToolResult).not.toHaveBeenCalled();
     });
 
+    it('reports the save result in a message when the user interrupts the agent during the save', async () => {
+      const handlers = await startVoice();
+      handlers.onToolCalled({ id: '1', name: 'save', args: {} });
+      await vi.waitFor(() => expect(runTool).toHaveBeenCalled());
+      gemini.sendText.mockClear();
+
+      handlers.onToolCallsCancelled(['1']);
+      finishFirst({ status: SaveOutcome.Saved });
+
+      await vi.waitFor(() =>
+        expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining('[CRM] The contact is saved.')]]),
+      );
+      expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
+
     it('starts no new tool and sends no result after the session ends', async () => {
       const handlers = await startVoice();
       handlers.onToolCalled(first);

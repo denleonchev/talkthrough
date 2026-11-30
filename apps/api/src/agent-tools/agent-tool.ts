@@ -21,7 +21,7 @@ export const ToolStatus = {
   ReadBackRequired: 'read_back_required',
   SaveInProgress: 'save_in_progress',
   SaveUnclear: 'save_unclear',
-  NotAvailable: 'not_available',
+  Started: 'started',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
   UnknownTool: 'unknown_tool',

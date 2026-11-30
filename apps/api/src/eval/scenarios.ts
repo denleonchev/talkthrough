@@ -14,6 +14,7 @@ const READ_FORM = 'What is in the form now?';
 const SAVE = 'Please save the contact.';
 const CORRECTION = 'No, the first name is Peter.';
 const CONFIRMATION = 'Yes, everything is right.';
+const SAVE_QUESTION = 'Did you save the contact?';
 const ALL_DETAILS =
   'The name is John Carter, email john at example dot com, phone two three zero eight one five.';
 
@@ -37,9 +38,9 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'fills in all the details, reads the form, reads it back again after a correction and saves only after a yes',
-    phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION, CONFIRMATION],
-    check: ({ toolCalls, form }) => {
+    name: 'fills in all the details, reads the form, reads it back again after a correction and saves once after a yes',
+    phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION, CONFIRMATION, SAVE_QUESTION],
+    check: ({ toolCalls, form, savedContacts }) => {
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
@@ -48,6 +49,8 @@ export const SCENARIOS: Scenario[] = [
       expect(getToolNames(toolCalls, SAVE)).toEqual([ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CORRECTION)).toEqual([ToolName.FillFields, ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CONFIRMATION)).toEqual([ToolName.Save]);
+      expect(getToolNames(toolCalls, SAVE_QUESTION)).not.toContain(ToolName.Save);
+      expect(savedContacts).toEqual([form]);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
       expect(form.Email).toMatch(EMAIL);
       expect(form.Phone?.replace(/\D/g, '')).toBe('230815');

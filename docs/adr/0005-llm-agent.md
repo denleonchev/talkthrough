@@ -4,7 +4,7 @@
 - The page shows a full reply, then plays it; interruptions stop the audio. No speech before tool calls.
 - Blocking tools check the screen: `open_contact_form`, `read_form`, `fill_fields`, `read_back`, `save`. Time and action limits per turn; after an interruption, only the current action finishes.
 - `read_back` returns the form's values; the agent says them and asks for a yes. Code allows `save` only after a `read_back` with no `fill_fields` since. The model decides whether the user said yes; the eval checks that it waits.
-- `save` returns "started"; the result follows. An unclear save is never retried.
+- `save` waits up to 3 s for the result. If it takes longer or the user interrupts, the result follows in a message. An unclear save is never retried.
 - Before the connection limit, but not during Save, the server pauses. The user continues in a new connection with text context.
 
 **Why:** built-in interruptions, no separate speech services. Gemini can cut off speech before tool calls and cancel a running `save` call.
