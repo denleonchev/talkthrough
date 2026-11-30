@@ -1,24 +1,56 @@
 .session-log {
-  flex: none;
-  min-height: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(8px);
+  visibility: hidden;
+  transform: translateX(calc(100% + 8px));
+  /* The closed log is hidden only after it has moved away. */
+  transition:
+    transform 180ms ease-out,
+    visibility 0s 180ms;
 }
 
-.session-log[open] {
-  flex: 1 1 0;
+.session-log[data-open='true'] {
+  visibility: visible;
+  transform: none;
+  transition: transform 180ms ease-out;
 }
 
-.session-log > summary {
-  font-weight: 600;
+@media (prefers-reduced-motion: reduce) {
+  .session-log,
+  .session-log[data-open='true'] {
+    transition: none;
+  }
 }
 
-.session-log > button {
-  margin-top: 8px;
+.session-log-header {
+  display: flex;
+  align-items: center;
+}
+
+.session-log h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+}
+
+.session-log-header button {
+  padding: 8px;
+}
+
+.session-log p {
+  margin: 0;
+  color: var(--color-muted);
 }
 
 .session-log ol {
-  margin: 16px 0 0;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
   padding: 0;
+  overflow-y: auto;
   font: 12px/1.5 var(--font-mono);
   list-style: none;
 }
@@ -40,11 +72,4 @@
   margin: 8px 0 0;
   font: inherit;
   white-space: pre-wrap;
-}
-
-@media (max-width: 899px) {
-  .session-log[open] {
-    flex: none;
-    max-height: 480px;
-  }
 }

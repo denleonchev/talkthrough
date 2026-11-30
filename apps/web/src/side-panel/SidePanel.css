@@ -1,0 +1,45 @@
+.side-panel {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.side-panel-switch {
+  display: flex;
+  align-self: flex-start;
+  border-radius: var(--radius);
+  background: var(--color-border);
+}
+
+.side-panel-switch button {
+  background: transparent;
+  color: var(--color-muted);
+}
+
+.side-panel-switch button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-card);
+}
+
+/* Clips the closed log without clipping the cards' shadow. */
+.side-panel-content {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+}
+
+.side-panel-content > * {
+  position: absolute;
+  inset: 0;
+}
+
+@media (max-width: 899px) {
+  .side-panel-content {
+    flex: none;
+    height: 400px;
+  }
+}

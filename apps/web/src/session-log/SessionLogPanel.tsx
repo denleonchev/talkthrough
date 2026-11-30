@@ -1,5 +1,5 @@
 import { type SessionLogEntry, SessionLogKind } from '@talkthrough/shared';
-import { useSessionLog } from './useSessionLog';
+import { useEffect, useRef } from 'react';
 import './SessionLogPanel.css';
 
 const FILE_NAME = 'talkthrough-session-log.json';
@@ -56,24 +56,39 @@ function LogEntry({ entry }: { entry: SessionLogEntry }) {
   );
 }
 
-export function SessionLogPanel() {
-  const entries = useSessionLog();
+interface SessionLogPanelProps {
+  entries: SessionLogEntry[];
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function SessionLogPanel({ entries, isOpen, onClose }: SessionLogPanelProps) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (isOpen) closeButtonRef.current?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   return (
-    <details className="session-log">
-      <summary>Session log ({entries.length})</summary>
-      <button disabled={entries.length === 0} onClick={() => downloadJson(entries)}>
-        Download JSON
-      </button>
+    <section className="session-log" data-open={isOpen} aria-labelledby="session-log-title" inert={!isOpen}>
+      <div className="session-log-header">
+        <h2 id="session-log-title">Session log ({entries.length})</h2>
+        <button className="secondary" disabled={entries.length === 0} onClick={() => downloadJson(entries)}>
+          Download JSON
+        </button>
+        <button className="secondary" ref={closeButtonRef} aria-label="Close the log" onClick={onClose}>
+          ×
+        </button>
+      </div>
       {entries.length === 0 ? (
         <p>Nothing yet. Press Start and talk to the agent.</p>
       ) : (
-        <ol>
+        <ol tabIndex={0} aria-labelledby="session-log-title">
           {entries.map((entry, index) => (
             <LogEntry key={index} entry={entry} />
           ))}
         </ol>
       )}
-    </details>
+    </section>
   );
 }
