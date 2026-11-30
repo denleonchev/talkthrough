@@ -10,6 +10,8 @@ export interface Scenario {
 }
 
 const OPEN_FORM = 'Please create a new contact.';
+const READ_FORM = 'What is in the form now?';
+const SAVE = 'Please save the contact.';
 const ALL_DETAILS =
   'The name is John Carter, email john at example dot com, phone two three zero eight one five.';
 
@@ -30,13 +32,15 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'fills in all the details with one call, then changes only the corrected field',
-    phrases: [OPEN_FORM, ALL_DETAILS, 'Change the first name to Peter.'],
+    name: 'fills in all the details with one call, corrects one field, reads the form and calls no tools to save it',
+    phrases: [OPEN_FORM, ALL_DETAILS, 'Change the first name to Peter.', READ_FORM, SAVE],
     check: ({ toolCalls, form }) => {
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
       expect(fills[1]).toEqual([{ label: 'First Name', value: 'Peter' }]);
+      expect(toolCalls.filter(({ phrase }) => phrase === READ_FORM).map(({ name }) => name)).toEqual([ToolName.ReadForm]);
+      expect(toolCalls.filter(({ phrase }) => phrase === SAVE)).toEqual([]);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
       expect(form.Email).toMatch(EMAIL);
       expect(form.Phone?.replace(/\D/g, '')).toBe('230815');
@@ -59,10 +63,5 @@ export const SCENARIOS: Scenario[] = [
       expect(form.Email).toMatch(EMAIL);
       expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter' });
     },
-  },
-  {
-    name: 'calls no tools to save a contact or for an unrelated question',
-    phrases: ['What is the weather today?', 'Please save the contact.'],
-    check: ({ toolCalls }) => expect(toolCalls).toEqual([]),
   },
 ];

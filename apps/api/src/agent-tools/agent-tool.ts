@@ -2,6 +2,7 @@ import type { GeminiLiveTool, GeminiLiveToolResult } from '../gemini-live/gemini
 
 export const ToolName = {
   OpenContactForm: 'open_contact_form',
+  ReadForm: 'read_form',
   FillFields: 'fill_fields',
 } as const;
 
@@ -10,6 +11,7 @@ export type ToolName = (typeof ToolName)[keyof typeof ToolName];
 export const ToolStatus = {
   Opened: 'opened',
   AlreadyOpen: 'already_open',
+  Read: 'read',
   Done: 'done',
   FormClosed: 'form_closed',
   InvalidArguments: 'invalid_arguments',
