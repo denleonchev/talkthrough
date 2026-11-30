@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { AgentService } from '../agent/agent.service';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
-import { CrmService, type FormField } from '../crm/crm.service';
+import { CrmService, type FormField, SaveOutcome } from '../crm/crm.service';
 import { GeminiLiveClient } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { AgentAudioGeneratedEvent } from '../voice/agent-audio-generated.event';
@@ -19,6 +19,7 @@ const BYTES_PER_MS = 48;
 const CHUNK_MS = 40;
 const REPLY_TIMEOUT_MS = 20_000;
 const SILENCE_AFTER_REPLY_MS = 2_000;
+const SAVE_MS = 1_000;
 const LABELS: Record<string, string> = {
   'name.firstName': 'First Name',
   'name.lastName': 'Last Name',
@@ -37,11 +38,13 @@ export interface ToolCall {
 export interface ConversationResult {
   toolCalls: ToolCall[];
   form: Record<string, string>;
+  savedContacts: Record<string, string>[];
   heard: string;
 }
 
 class FakeCrm {
   readonly form: Record<string, string> = Object.fromEntries(Object.values(LABELS).map((label) => [label, '']));
+  readonly savedContacts: Record<string, string>[] = [];
   private isOpen = false;
 
   async openContactForm() {
@@ -57,6 +60,13 @@ class FakeCrm {
   async fillField(_: string, fieldId: string, value: string) {
     this.form[LABELS[fieldId]!] = value;
     return value;
+  }
+
+  async saveContact() {
+    this.savedContacts.push({ ...this.form });
+    await delay(SAVE_MS);
+    this.isOpen = false;
+    return SaveOutcome.Saved;
   }
 
   private getFields(): FormField[] {
@@ -142,7 +152,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
       speech = Buffer.from(nextSpeech);
       await waitForReply();
     }
-    return { toolCalls, form: crm.form, heard };
+    return { toolCalls, form: crm.form, savedContacts: crm.savedContacts, heard };
   } finally {
     clearInterval(microphone);
     voiceService.closeConnection(new SessionEndedEvent(SESSION_ID));

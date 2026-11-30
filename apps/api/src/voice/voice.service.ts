@@ -95,7 +95,12 @@ export class VoiceService {
       this.sessionsService.recordActivity(sessionId);
       const result = await this.agentToolsService.runTool(sessionId, call.name, call.args);
       this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
-      if (isNeeded()) connection.gemini?.sendToolResult(call, result);
+      if (isNeeded()) {
+        connection.gemini?.sendToolResult(call, result);
+        return;
+      }
+      const saveOutcome = Object.values(SaveOutcome).find((outcome) => outcome === result.status);
+      if (saveOutcome) this.reportSaveOutcome(new ContactSaveFinishedEvent(sessionId, saveOutcome));
     };
 
     return {

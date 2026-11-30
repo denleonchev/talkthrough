@@ -29,7 +29,7 @@ beforeEach(() => {
   readForm = createTool(ToolName.ReadForm, ToolStatus.Read);
   fillFields = createTool(ToolName.FillFields, ToolStatus.Done);
   readBack = createTool(ToolName.ReadBack, ToolStatus.NeedsConfirmation);
-  save = createTool(ToolName.Save, ToolStatus.NotAvailable);
+  save = createTool(ToolName.Save, ToolStatus.Started);
   saveStates = new SaveStatesRepository();
   service = new AgentToolsService(
     openContactForm as unknown as OpenContactFormTool,
@@ -52,7 +52,7 @@ it('runs save after a read-back, even if the form was read again', async () => {
   await runTool(ToolName.ReadBack);
   await runTool(ToolName.ReadForm);
 
-  expect(await runTool(ToolName.Save)).toEqual({ status: 'not_available' });
+  expect(await runTool(ToolName.Save)).toEqual({ status: 'started' });
 });
 
 it.each([ToolName.FillFields, ToolName.OpenContactForm])(
@@ -63,7 +63,7 @@ it.each([ToolName.FillFields, ToolName.OpenContactForm])(
     await expectSaveRefused();
 
     await runTool(ToolName.ReadBack);
-    expect(await runTool(ToolName.Save)).toEqual({ status: 'not_available' });
+    expect(await runTool(ToolName.Save)).toEqual({ status: 'started' });
   },
 );
 
@@ -92,7 +92,7 @@ it('keeps sessions apart and forgets the read-back when its session ends', async
   service.forgetSaveState(new SessionEndedEvent('a'));
 
   await expectSaveRefused();
-  expect(await runTool(ToolName.Save, 'b')).toEqual({ status: 'not_available' });
+  expect(await runTool(ToolName.Save, 'b')).toEqual({ status: 'started' });
 });
 
 it('runs no tools while the contact is being saved', async () => {
@@ -114,5 +114,5 @@ it('refuses to save again after an unclear save until a new form opens', async (
   expect(save.run).not.toHaveBeenCalled();
 
   for (const name of [ToolName.OpenContactForm, ToolName.ReadBack]) await runTool(name);
-  expect(await runTool(ToolName.Save)).toEqual({ status: 'not_available' });
+  expect(await runTool(ToolName.Save)).toEqual({ status: 'started' });
 });
