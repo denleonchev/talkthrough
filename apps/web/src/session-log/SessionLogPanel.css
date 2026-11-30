@@ -1,0 +1,57 @@
+.session-log {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #d5d9e0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.session-log summary {
+  cursor: pointer;
+}
+
+.session-log > summary {
+  font-weight: 600;
+}
+
+.session-log > button {
+  margin-top: 12px;
+}
+
+.session-log ol {
+  max-height: 320px;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.session-log li {
+  display: grid;
+  grid-template-columns: 90px 90px minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid #d5d9e0;
+  font-size: 14px;
+}
+
+.session-log li > div {
+  overflow-wrap: anywhere;
+}
+
+.session-log pre {
+  margin: 4px 0 0;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 599px) {
+  .session-log li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .session-log li > div {
+    grid-column: 1 / -1;
+  }
+}
