@@ -110,7 +110,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage(SocketEvent.UserAudioRecorded)
   handleAudio(@ConnectedSocket() socket: SessionSocket, @MessageBody() chunk: unknown) {
     const { sessionId, online } = socket.data;
-    if (online && isAudioChunk(chunk)) void this.voiceService.receiveAudio(sessionId, chunk);
+    if (online && isAudioChunk(chunk)) this.voiceService.receiveAudio(sessionId, chunk);
   }
 
   async handleDisconnect(socket: SessionSocket) {

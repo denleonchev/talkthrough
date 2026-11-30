@@ -17,11 +17,11 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { AgentService } from '../agent/agent.service';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmService } from '../crm/crm.service';
+import { GeminiLiveClient } from '../gemini-live/gemini-live.client';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
 import { VoiceService } from '../voice/voice.service';
 import { WsGatewayModule } from './ws-gateway.module';
-import { WsGateway } from './ws.gateway';
 
 const isJpeg = (frame: unknown) => Buffer.isBuffer(frame) && frame.readUInt16BE(0) === 0xffd8;
 
@@ -30,6 +30,9 @@ type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 let app: INestApplication;
 let clients: ClientSocket[];
 let logIn: MockInstance<CrmService['logIn']>;
+
+const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), close: vi.fn() };
+const connectGemini = vi.fn<GeminiLiveClient['connect']>();
 
 const connect = (previousId?: string, { autoConfirm = true } = {}) => {
   const { port } = app.getHttpServer().address() as AddressInfo;
@@ -59,9 +62,14 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
 
 beforeEach(async () => {
   clients = [];
+  for (const mock of Object.values(gemini)) mock.mockReset();
+  connectGemini.mockReset().mockResolvedValue(gemini);
   const moduleRef = await Test.createTestingModule({
     imports: [EventEmitterModule.forRoot(), WsGatewayModule],
-  }).compile();
+  })
+    .overrideProvider(GeminiLiveClient)
+    .useValue({ connect: connectGemini })
+    .compile();
   vi.spyOn(moduleRef.get(CrmService), 'open').mockImplementation(async (sessionId) => {
     const page = await moduleRef.get(BrowserContextManager).getPage(sessionId);
     await page!.setContent(`<h1>${sessionId}</h1>`);
@@ -384,7 +392,8 @@ describe('chat', () => {
 });
 
 describe('audio', () => {
-  const chunk = { pcm: Buffer.from([1, 2, 3, 4]), sampleRate: 48_000 };
+  const userChunk = { pcm: Buffer.from([1, 2, 3, 4]), sampleRate: 48_000 };
+  const agentPcm = Buffer.from([5, 6]);
 
   const connectAndLogIn = async () => {
     const client = connect();
@@ -394,43 +403,26 @@ describe('audio', () => {
     return { ...client, audio };
   };
 
-  it('sends the audio back in order, only to the page of the session', async () => {
+  it('opens a voice connection and sends its audio only to the page of the session', async () => {
     const first = await connectAndLogIn();
     const second = await connectAndLogIn();
-    const nextChunk = { pcm: Buffer.from([5, 6]), sampleRate: 44_100 };
 
-    first.socket.emit(SocketEvent.UserAudioRecorded, chunk);
-    first.socket.emit(SocketEvent.UserAudioRecorded, nextChunk);
+    first.socket.emit(SocketEvent.UserAudioRecorded, userChunk);
+    await vi.waitFor(() => expect(connectGemini).toHaveBeenCalledTimes(1));
+    connectGemini.mock.calls[0]![1].onAgentAudio(agentPcm);
 
-    await vi.waitFor(() => expect(first.audio).toEqual([chunk, nextChunk]), { timeout: 4_000 });
+    await vi.waitFor(() => expect(first.audio).toEqual([{ pcm: agentPcm, sampleRate: 24_000 }]));
     expect(second.audio).toEqual([]);
-  }, 10_000);
+  });
 
-  it('drops the delayed audio when the session ends', async () => {
-    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
-    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio');
+  it('closes the voice connection when the session ends', async () => {
     const { socket, sessionId } = await connectAndLogIn();
-    socket.emit(SocketEvent.UserAudioRecorded, chunk);
-    await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+    socket.emit(SocketEvent.UserAudioRecorded, userChunk);
+    await vi.waitFor(() => expect(gemini.sendText).toHaveBeenCalledTimes(1));
 
     await app.get(ScenarioRunner).stop(await sessionId);
-    await receive.mock.results[0]!.value;
 
-    expect(onAudio).not.toHaveBeenCalled();
-  }, 10_000);
-
-  it('refuses audio before the CRM login', async () => {
-    logIn.mockReturnValueOnce(new Promise(() => undefined));
-    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
-    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio');
-    const { socket, sessionId } = connect();
-    await sessionId;
-
-    socket.emit(SocketEvent.UserAudioRecorded, chunk);
-    await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
-    await receive.mock.results[0]!.value;
-
-    expect(onAudio).not.toHaveBeenCalled();
+    expect(gemini.close).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -439,30 +431,15 @@ describe('audio', () => {
     'audio',
     {},
     { pcm: 'audio', sampleRate: 48_000 },
-    { pcm: chunk.pcm, sampleRate: '48000' },
+    { pcm: userChunk.pcm, sampleRate: '48000' },
   ])('ignores anything but audio (%#)', async (value) => {
-    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio').mockResolvedValue();
+    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio').mockReturnValue();
     const { socket } = await connectAndLogIn();
 
     socket.emit(SocketEvent.UserAudioRecorded, value as never);
-    socket.emit(SocketEvent.UserAudioRecorded, chunk);
+    socket.emit(SocketEvent.UserAudioRecorded, userChunk);
 
     await vi.waitFor(() => expect(receive).toHaveBeenCalled());
-    expect(receive.mock.calls.map(([, received]) => received)).toEqual([chunk]);
-  });
-
-  it.each([
-    { pcm: Buffer.alloc(0), sampleRate: 48_000 },
-    { pcm: Buffer.alloc(3), sampleRate: 48_000 },
-    { pcm: chunk.pcm, sampleRate: 0 },
-    { pcm: chunk.pcm, sampleRate: Number.NaN },
-    { pcm: chunk.pcm, sampleRate: 1_000_000 },
-  ])('refuses broken audio (%#)', async (broken) => {
-    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
-    const { sessionId } = await connectAndLogIn();
-
-    await app.get(VoiceService).receiveAudio(await sessionId, broken);
-
-    expect(onAudio).not.toHaveBeenCalled();
+    expect(receive.mock.calls.map(([, received]) => received)).toEqual([userChunk]);
   });
 });

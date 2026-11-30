@@ -8,6 +8,8 @@ services:
     environment:
       ESPO_URL: ${ESPO_URL:-}
       MAX_SESSIONS: ${MAX_SESSIONS:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_LIVE_MODEL: ${GEMINI_LIVE_MODEL:-}
     security_opt:
       - seccomp=./deploy/seccomp-chromium.json
 
