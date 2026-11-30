@@ -1,12 +1,12 @@
-# 5. LLM agent
+# 5. Voice agent on Gemini Live
 
-- Any OpenAI-compatible chat API with tool calls; base URL, key and model from env.
-- The agent loop runs on our server, with time and action limits per turn.
-- The model decides what the user meant, what to do next and what to say. Tools act in the CRM and check the screen.
-- Tools: `open_contact_form`, `read_form`, `fill_field(label, value)`, `read_back`, `save`.
-- `read_back` shows values that code reads from the form, not model text.
-- Code allows `save` only if the user replied right after `read_back` and the form hasn't changed since. An unclear save is never retried.
+- Gemini Live API for speech in and out and tool calls; key and model from env. Our server relays the audio and runs the tools.
+- The page shows a full reply, then plays it; interruptions stop the audio. No speech before tool calls.
+- Blocking tools check the screen: `open_contact_form`, `read_form`, `fill_fields`, `read_back`, `save`. Time and action limits per turn; after an interruption, only the current action finishes.
+- `read_back` shows the form's values. Code allows `save` only after the full question, a clear yes in the transcript and no form changes.
+- `save` returns "started"; the result follows. An unclear save is never retried.
+- Before the connection limit, but not during Save, the server pauses. The user continues in a new connection with text context.
 
-**Why:** we can switch providers in env. High-level tools need fewer model calls. The save gate keeps a model mistake from saving values the user hasn't seen.
+**Why:** built-in interruptions, no separate speech services. Gemini can cut off speech before tool calls and cancel a running `save` call.
 
-**Limit:** the model still decides whether the reply was a yes.
+**Limit:** one provider, in preview. Full text first delays audio. Speech can be misheard, so the user checks the page.
