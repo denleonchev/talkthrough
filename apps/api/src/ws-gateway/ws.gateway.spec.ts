@@ -311,17 +311,18 @@ it('stops the screencast if the user leaves while it is starting', async () => {
 
 describe('chat', () => {
   const empty: Chat = { messages: [], isReplying: false };
-  const hello: Chat = { messages: [{ author: 'user', text: 'Hello' }], isReplying: true };
-  const replied: Chat = { messages: [...hello.messages, { author: 'agent', text: 'You said: Hello' }], isReplying: false };
+  const hello: Chat = { messages: [{ author: 'user', text: 'Hello' }], isReplying: false };
+
+  const addHello = (sessionId: string) => app.get(AgentService).addMessage(sessionId, { author: 'user', text: 'Hello' });
 
   it('sends every change only to the page of the session', async () => {
     const first = connect();
     const second = connect();
     await vi.waitFor(() => expect([first.chats, second.chats]).toEqual([[null, empty], [null, empty]]));
 
-    first.socket.emit(SocketEvent.Message, 'Hello');
+    addHello(await first.sessionId);
 
-    await vi.waitFor(() => expect(first.chats).toEqual([null, empty, hello, replied]), { timeout: 2_000 });
+    await vi.waitFor(() => expect(first.chats).toEqual([null, empty, hello]));
     expect(second.chats).toEqual([null, empty]);
   });
 
@@ -331,9 +332,6 @@ describe('chat', () => {
     const first = connect();
     const sessionId = await first.sessionId;
     await vi.waitFor(() => expect(logIn).toHaveBeenCalledWith(sessionId));
-    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
-    first.socket.emit(SocketEvent.Message, 'Too early');
-    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(sessionId, 'Too early'));
 
     const returned = connect(sessionId);
     await vi.waitFor(() => expect(returned.chats).toEqual([null]));
@@ -342,56 +340,30 @@ describe('chat', () => {
     await vi.waitFor(() => expect(returned.chats).toEqual([null, empty]));
   });
 
-  it('keeps the chat for the page that returns, even if the reply came while the user was away', async () => {
+  it('keeps the chat for the page that returns, even if a message came while the user was away', async () => {
     const leave = vi.spyOn(app.get(ScenarioRunner), 'leave');
     const first = connect();
     const sessionId = await first.sessionId;
     await vi.waitFor(() => expect(first.chats).toContainEqual(empty));
-    first.socket.emit(SocketEvent.Message, 'Hello');
-    await vi.waitFor(() => expect(first.chats).toContainEqual(hello));
     first.socket.disconnect();
     await vi.waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(app.get(AgentService).getChat(sessionId)).toEqual(replied), { timeout: 2_000 });
+    addHello(sessionId);
 
     const returned = connect(sessionId);
 
-    await vi.waitFor(() => expect(returned.chats).toEqual([replied]));
+    await vi.waitFor(() => expect(returned.chats).toEqual([hello]));
   });
 
   it('deletes the chat when the session ends', async () => {
-    const { socket, sessionId, chats } = connect();
+    const { sessionId, chats } = connect();
     const id = await sessionId;
     await vi.waitFor(() => expect(chats).toContainEqual(empty));
-    socket.emit(SocketEvent.Message, 'Hello');
+    addHello(id);
     await vi.waitFor(() => expect(chats).toContainEqual(hello));
 
     await app.get(ScenarioRunner).stop(id);
 
     expect(app.get(AgentService).getChat(id)).toBeNull();
-  });
-
-  it.each([undefined, null, 42, { text: 'Hello' }, ['Hello']])('refuses anything but a text (%#)', async (message) => {
-    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
-    const { socket, sessionId } = connect();
-    const id = await sessionId;
-
-    socket.emit(SocketEvent.Message, message as never);
-    socket.emit(SocketEvent.Message, 'Hello');
-
-    await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(id, 'Hello'));
-    expect(receive).toHaveBeenCalledTimes(1);
-  });
-
-  it('refuses a message before the session has started', async () => {
-    vi.spyOn(app.get(ScenarioRunner), 'start').mockReturnValueOnce(new Promise(() => undefined));
-    const receive = vi.spyOn(app.get(AgentService), 'receiveMessage');
-    const { socket } = connect();
-
-    socket.emit(SocketEvent.Message, 'Hello');
-
-    await vi.waitFor(() => expect(socket.connected).toBe(true));
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(receive).not.toHaveBeenCalled();
   });
 });
 
