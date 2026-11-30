@@ -380,6 +380,7 @@ describe('saving the contact', () => {
 
     expect(await crmService.saveContact('a', SHORT_TIMEOUT_MS)).toBe(SaveOutcome.Unclear);
     expect(saveRequests).toBe(1);
+    await manager.close('a');
   });
 
   it.each([
