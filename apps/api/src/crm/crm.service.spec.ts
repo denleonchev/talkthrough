@@ -7,7 +7,7 @@ import type { Page } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmModule } from './crm.module';
-import { CrmService } from './crm.service';
+import { CrmService, SaveOutcome } from './crm.service';
 
 let moduleRef: TestingModule;
 let manager: BrowserContextManager;
@@ -208,5 +208,110 @@ describe('filling in the contact form', () => {
 
     const { fields } = await crmService.openContactForm('a');
     expect(await crmService.readContactForm('a')).toEqual(fields);
+  });
+});
+
+const savePage = `<body><main></main></body><script>
+  const main = document.querySelector('main');
+  let notify = (text, type) => {
+    document.getElementById('notification')?.remove();
+    document.body.insertAdjacentHTML('beforeend', '<div id="notification" class="alert-' + type + '">' + text + '</div>');
+  };
+  const cell = (name, content) =>
+    '<div class="cell" data-name="' + name + '"><div class="field">' + content + '</div></div>';
+  const save = async () => {
+    const values = Object.fromEntries([...document.querySelectorAll('input')].map((i) => [i.name, i.value]));
+    if (!values.lastName) return notify('Not valid', 'danger');
+    notify('Saving...', 'warning');
+    const response = await fetch('/api/v1/Contact', { method: 'POST', body: JSON.stringify(values) }).catch(() => null);
+    if (response?.status === 409) return;
+    if (!response?.ok) return notify('Error', 'danger');
+    const saved = await response.json();
+    location.hash = '#Contact/view/1';
+    setTimeout(() => {
+      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile');
+    }, 300);
+  };
+  main.innerHTML =
+    cell('name', '<input name="firstName" data-name="firstName" type="text" placeholder="First Name">' +
+      '<input name="lastName" data-name="lastName" type="text" placeholder="Last Name">') +
+    cell('phoneNumber', '<input name="phone" type="text">') +
+    '<button onclick="save()">Save</button>';
+</script>`;
+
+describe('saving the contact', () => {
+  const SHORT_TIMEOUT_MS = 2_000;
+  let page: Page;
+  let crmService: CrmService;
+  let saveRequests: number;
+  let answerSave: (body: string, response: Parameters<RequestListener>[1]) => void;
+
+  beforeEach(async () => {
+    saveRequests = 0;
+    answerSave = (body, response) => void setTimeout(() => response.end(body), 200);
+    respond = (request, response) => {
+      if (request.url !== '/api/v1/Contact') {
+        response.writeHead(200, { 'content-type': 'text/html' }).end(savePage);
+        return;
+      }
+      saveRequests++;
+      let body = '';
+      request.on('data', (chunk) => (body += chunk)).on('end', () => answerSave(body, response));
+    };
+    page = (await manager.getPage('a'))!;
+    await page.goto(`${process.env.ESPO_URL}#Contact/create`);
+    crmService = moduleRef.get(CrmService);
+    await crmService.fillField('a', 'name.firstName', 'Ivan');
+    await crmService.fillField('a', 'name.lastName', 'Petrenko');
+    await crmService.fillField('a', 'phoneNumber', '230815');
+  });
+
+  it('is saved when the contact page shows the values from the form', async () => {
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+    expect(await page.locator('.cell[data-name="name"]').innerText()).toBe('Ivan Petrenko');
+    expect(saveRequests).toBe(1);
+  });
+
+  it('ignores an error that stays on the screen from before Save', async () => {
+    await page.evaluate("notify('Old error', 'danger'); notify = () => undefined;");
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+  });
+
+  it('is not saved when EspoCRM shows an error and sends no request', async () => {
+    await crmService.fillField('a', 'name.lastName', '');
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.NotSaved);
+    expect(saveRequests).toBe(0);
+  });
+
+  it.each([400, 409])('is not saved when EspoCRM answers %i', async (status) => {
+    answerSave = (_, response) => response.writeHead(status).end();
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.NotSaved);
+    expect(saveRequests).toBe(1);
+  });
+
+  it.each<[string, typeof answerSave]>([
+    ['EspoCRM answers 500', (_, response) => response.writeHead(500).end()],
+    ['EspoCRM does not answer in time', () => undefined],
+    ['the contact page shows another value', (body, response) => response.end(body.replace('230815', '30815'))],
+    ['the contact page shows a longer name', (body, response) => response.end(body.replace('Ivan', 'Ivanna'))],
+    ['the browser closes after the click', () => void manager.close('a')],
+  ])('is unclear when %s, and does not click Save again', async (_, answer) => {
+    answerSave = answer;
+
+    expect(await crmService.saveContact('a', SHORT_TIMEOUT_MS)).toBe(SaveOutcome.Unclear);
+    expect(saveRequests).toBe(1);
+  });
+
+  it.each([
+    ['the form is closed', "location.hash = '#Contact'"],
+    ['the Save button is disabled', "document.querySelector('button').disabled = true"],
+  ])('fails without saving when %s', async (_, change) => {
+    await page.evaluate(change);
+
+    await expect(crmService.saveContact('a', SHORT_TIMEOUT_MS)).rejects.toThrow();
+    expect(saveRequests).toBe(0);
   });
 });
