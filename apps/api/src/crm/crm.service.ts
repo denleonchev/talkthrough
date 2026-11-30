@@ -1,16 +1,36 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Locator, Page } from 'playwright';
+import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
 const STEP_TIMEOUT_MS = 20_000;
+// Shorter than the 30 s after which a disconnected session can be replaced.
+const SAVE_TIMEOUT_MS = 15_000;
 const CONTACT_FORM_HASH = '#Contact/create';
+const SAVED_CONTACT_HASH = '#Contact/view/';
+const CREATE_CONTACT_PATH = '/api/v1/Contact';
+const ERROR_NOTIFICATION = '#notification.alert-danger';
 const FORM_CELL = '.cell[data-name]:not([data-name="birthday"])'; // The birthday field clears typed text.
 // "Select" fields link to other records.
 const CONTROL =
   ':is(input[type="text"], input[type="email"], textarea):not(.selectize-input input, [placeholder="Select"]):visible';
 // EspoCRM marks the whole Name group as required, but Save requires only the last name.
 const REQUIRED_IN_GROUP = 'lastName';
+
+export const SaveOutcome = {
+  Saved: 'saved',
+  NotSaved: 'not_saved',
+  Unclear: 'unclear',
+} as const;
+
+export type SaveOutcome = (typeof SaveOutcome)[keyof typeof SaveOutcome];
+
+const PageAfterSave = {
+  SavedContact: 'saved-contact',
+  Error: 'error',
+} as const;
+
+type PageAfterSave = (typeof PageAfterSave)[keyof typeof PageAfterSave];
 
 export interface FormField {
   /** The EspoCRM name of the cell and, in a group, of the control: `emailAddress`, `name.lastName`. */
@@ -70,6 +90,102 @@ export class CrmService {
     });
   }
 
+  /** Throws only before Save is clicked, so an error means that nothing was saved. */
+  async saveContact(sessionId: string, timeoutMs = SAVE_TIMEOUT_MS): Promise<SaveOutcome> {
+    return this.run(
+      sessionId,
+      'Saving the contact',
+      async (page, timeLeft) => {
+        if (!(await this.isContactFormOpen(page))) throw new Error('The contact form is closed');
+        const fields = await this.readFields(page);
+        const saveButton = page.getByRole('button', { name: 'Save', exact: true });
+        await saveButton.click({ trial: true, ...timeLeft() });
+        // An old error can stay on the screen and must not be taken for the result of this save.
+        await page.locator(ERROR_NOTIFICATION).evaluateAll((errors) => {
+          for (const error of errors) error.setAttribute('data-old', '');
+        });
+
+        const outcome = await this.clickSave(page, saveButton, fields, timeLeft).catch((error: unknown) => {
+          this.logger.warn({ sessionId, err: error }, 'The result of Save is unclear');
+          return SaveOutcome.Unclear;
+        });
+        this.logger.log({ sessionId, outcome }, 'Save finished');
+        return outcome;
+      },
+      timeoutMs,
+    );
+  }
+
+  private async clickSave(
+    page: Page,
+    saveButton: Locator,
+    fields: FormField[],
+    timeLeft: () => { timeout: number },
+  ): Promise<SaveOutcome> {
+    const isCreateRequest = (request: Request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname.endsWith(CREATE_CONTACT_PATH);
+    let isRequestSent = false;
+    let reportRefused!: (outcome: SaveOutcome) => void;
+    const refused = new Promise<SaveOutcome>((resolve) => (reportRefused = resolve));
+    const handleRequest = (request: Request) => {
+      if (isCreateRequest(request)) isRequestSent = true;
+    };
+    const handleResponse = (response: Response) => {
+      const isRefused = response.status() >= 400 && response.status() < 500;
+      if (isRefused && isCreateRequest(response.request())) reportRefused(SaveOutcome.NotSaved);
+    };
+
+    page.on('request', handleRequest);
+    page.on('response', handleResponse);
+    try {
+      await saveButton.click(timeLeft());
+      const checkPage = async () => {
+        const pageAfterSave = await this.waitForPageAfterSave(page, fields, timeLeft);
+        if (pageAfterSave === PageAfterSave.SavedContact) return SaveOutcome.Saved;
+        return isRequestSent ? SaveOutcome.Unclear : SaveOutcome.NotSaved;
+      };
+      return await Promise.race([refused, checkPage()]);
+    } finally {
+      page.off('request', handleRequest);
+      page.off('response', handleResponse);
+    }
+  }
+
+  // The address changes before the contact's page is ready, so wait for the values too. The page can show
+  // more than the form has, such as the phone type, so each word of a value must be in its cell.
+  private async waitForPageAfterSave(
+    page: Page,
+    fields: FormField[],
+    timeLeft: () => { timeout: number },
+  ): Promise<PageAfterSave> {
+    const expectedValues = fields
+      .filter(({ value }) => value.trim())
+      .map(({ id, value }) => ({ cellName: id.split('.')[0]!, value }));
+    const result = await page.waitForFunction(
+      ({ expectedValues, savedContactHash, newError, PageAfterSave }) => {
+        const getWords = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+        const isShown = ({ cellName, value }: { cellName: string; value: string }) => {
+          const savedFields = [...document.querySelectorAll<HTMLElement>(`.cell[data-name="${cellName}"] .field`)];
+          const savedField = savedFields.find((field) => field.getClientRects().length > 0);
+          const savedWords = getWords(savedField?.innerText ?? '');
+          return getWords(value).every((word) => savedWords.includes(word));
+        };
+        if (location.hash.startsWith(savedContactHash)) {
+          return expectedValues.every(isShown) ? PageAfterSave.SavedContact : null;
+        }
+        return document.querySelector(newError) ? PageAfterSave.Error : null;
+      },
+      {
+        expectedValues,
+        savedContactHash: SAVED_CONTACT_HASH,
+        newError: `${ERROR_NOTIFICATION}:not([data-old])`,
+        PageAfterSave,
+      },
+      timeLeft(),
+    );
+    return (await result.jsonValue())!;
+  }
+
   private getControl(page: Page, fieldId: string): Locator {
     const [cellName, controlName] = fieldId.split('.');
     const cell = page.locator(`.cell[data-name="${cellName}"]`);
@@ -106,12 +222,13 @@ export class CrmService {
     sessionId: string,
     action: string,
     step: (page: Page, timeLeft: () => { timeout: number }) => Promise<Result>,
+    timeoutMs = STEP_TIMEOUT_MS,
   ): Promise<Result> {
     const page = await this.browserContextManager.getPage(sessionId);
     if (!page) throw new Error(`Session ${sessionId} has no page`);
 
     const startedAt = Date.now();
-    const timeLeft = () => ({ timeout: Math.max(1, startedAt + STEP_TIMEOUT_MS - Date.now()) });
+    const timeLeft = () => ({ timeout: Math.max(1, startedAt + timeoutMs - Date.now()) });
     try {
       const result = await step(page, timeLeft);
       this.logger.log({ sessionId, ms: Date.now() - startedAt }, `${action} finished`);
