@@ -22,6 +22,7 @@ export const ToolStatus = {
   SaveInProgress: 'save_in_progress',
   SaveUnclear: 'save_unclear',
   Started: 'started',
+  NotRequested: 'not_requested',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
   UnknownTool: 'unknown_tool',

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { type AudioChunk, type ChatMessage, SessionLogKind, VoiceConnectionStatus } from '@talkthrough/shared';
-import { ToolName } from '../agent-tools/agent-tool';
+import { ToolName, ToolStatus } from '../agent-tools/agent-tool';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
@@ -26,7 +26,13 @@ const MAX_SAMPLE_RATE = 192_000;
 const AGENT_SAMPLE_RATE = 24_000;
 const RECONNECT_DELAY_MS = 5_000;
 const LANGUAGE_CODE = 'en';
-const GREETING_REQUEST = 'The user has just joined. Greet them in one sentence.';
+const GREETING_REQUEST =
+  'The user has just joined and has not asked for anything yet. Greet them in one sentence, do not call any tools, then wait for them to speak.';
+const NOT_REQUESTED = {
+  status: ToolStatus.NotRequested,
+  nextStep:
+    'Nothing was done. The user has not asked for anything yet. Do not call any tools, do not say that anything was done, and wait for the user to speak.',
+};
 const NEW_CONVERSATION_REQUEST =
   'The connection was lost, and you cannot remember the earlier conversation. Tell the user this in one sentence and ask how to continue.';
 const SAVE_MESSAGES: Record<SaveOutcome, string> = {
@@ -125,6 +131,7 @@ export class VoiceService {
     let heldText = '';
     let heldAudio: Buffer<ArrayBuffer>[] = [];
     let isReplyShown = false;
+    let isReplyDropped = false;
 
     const logHeardText = () => {
       const text = heardText.trim();
@@ -159,12 +166,14 @@ export class VoiceService {
       audio.forEach(sendAudio);
     };
 
-    const runTool = async (call: GeminiLiveToolCall) => {
+    const runTool = async (call: GeminiLiveToolCall, isRequested: boolean) => {
       const isNeeded = () => this.isCurrent(sessionId, connection) && !cancelledCallIds.has(call.id);
       if (!isNeeded()) return;
       this.sessionsService.recordActivity(sessionId);
       const startedAt = Date.now();
-      const result = await this.agentToolsService.runTool(sessionId, call.name, call.args);
+      const result = isRequested
+        ? await this.agentToolsService.runTool(sessionId, call.name, call.args)
+        : NOT_REQUESTED;
       const durationMs = Date.now() - startedAt;
       this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
       this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Saw, tool: call.name, result, durationMs });
@@ -178,16 +187,19 @@ export class VoiceService {
 
     return {
       onAgentAudio: (pcm) => {
+        if (isReplyDropped) return;
         if (isReplyShown) sendAudio(pcm);
         else heldAudio.push(pcm);
       },
       onUserTranscript: (text) => {
+        isReplyDropped = false;
         this.sessionsService.recordActivity(sessionId);
         addTranscript('user', text);
         if (this.isCurrent(sessionId, connection)) heardText += text;
       },
       onAgentTranscript: (text) => {
         logHeardText();
+        if (isReplyDropped) return;
         if (isReplyShown) addTranscript('agent', text);
         else heldText += text;
       },
@@ -206,6 +218,7 @@ export class VoiceService {
         logHeardText();
         showHeldReply();
         isReplyShown = false;
+        isReplyDropped = false;
         currentAuthor = null;
       },
       onToolCalled: (call) => {
@@ -218,7 +231,9 @@ export class VoiceService {
           tool: call.name,
           args: call.args,
         });
-        previousTool = previousTool.then(() => runTool(call));
+        const isRequested = this.agentService.hasUserMessage(sessionId);
+        isReplyDropped = !isRequested;
+        previousTool = previousTool.then(() => runTool(call, isRequested));
       },
       onToolCallsCancelled: (callIds) => callIds.forEach((id) => cancelledCallIds.add(id)),
       onResumptionHandleReceived: (handle) => {

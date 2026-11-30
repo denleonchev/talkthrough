@@ -44,6 +44,16 @@ describe('AgentService', () => {
     expect(agent.getChat('b')?.messages).toEqual([]);
   });
 
+  it('has a user message only after the user speaks in that session', () => {
+    agent.addMessage('a', { author: 'agent', text: 'Welcome!' });
+    expect(agent.hasUserMessage('a')).toBe(false);
+
+    agent.addMessage('a', { author: 'user', text: 'Hello' });
+    expect(agent.hasUserMessage('a')).toBe(true);
+    expect(agent.hasUserMessage('b')).toBe(false);
+    expect(agent.hasUserMessage('c')).toBe(false);
+  });
+
   it('ignores messages when there is no chat', () => {
     agent.addMessage('c', { author: 'user', text: 'Hello' });
     agent.appendToLastMessage('c', ' again');

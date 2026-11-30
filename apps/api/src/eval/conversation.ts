@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
+import type { ChatMessage } from '@talkthrough/shared';
 import { vi } from 'vitest';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { AgentService } from '../agent/agent.service';
@@ -84,11 +85,19 @@ class FakeCrm {
 export async function runConversation(phrases: string[]): Promise<ConversationResult> {
   const speeches = await Promise.all(phrases.map(getSpeech));
   const crm = new FakeCrm();
+  let hasUserSpoken = false;
   const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), VoiceModule] })
     .overrideProvider(CrmService)
     .useValue(crm)
     .overrideProvider(AgentService)
-    .useValue({ getChat: () => SESSION_ID, addMessage: () => undefined, appendToLastMessage: () => undefined })
+    .useValue({
+      getChat: () => SESSION_ID,
+      hasUserMessage: () => hasUserSpoken,
+      addMessage: (_: string, { author }: ChatMessage) => {
+        if (author === 'user') hasUserSpoken = true;
+      },
+      appendToLastMessage: () => undefined,
+    })
     .overrideProvider(BrowserContextManager)
     .useValue({})
     .compile();
