@@ -3,17 +3,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 24px;
-  font-size: 14px;
 }
 
 .voice meter {
   flex: 1;
-  min-width: 60px;
+  min-width: 64px;
 }
 
 .voice p {
   flex-basis: 100%;
   margin: 0;
-  color: #b3261e;
+  color: var(--color-error);
 }
