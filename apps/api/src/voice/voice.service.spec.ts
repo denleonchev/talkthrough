@@ -12,6 +12,7 @@ import {
   ResumptionRefusedError,
 } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
+import type { SessionLogService } from '../session-log/session-log.service';
 import type { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
 import { VoiceConnectionUpdatedEvent } from './voice-connection-updated.event';
@@ -27,6 +28,7 @@ describe('VoiceService', () => {
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
   const addMessage = vi.fn<AgentService['addMessage']>();
   const appendToLastMessage = vi.fn<AgentService['appendToLastMessage']>();
+  const addEntry = vi.fn<SessionLogService['addEntry']>();
   const recordActivity = vi.fn<(sessionId: string) => void>();
   const onAgentAudio = vi.fn<(event: AgentAudioGeneratedEvent) => void>();
   let connectionStatuses: string[];
@@ -43,7 +45,8 @@ describe('VoiceService', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     runTool.mockReset().mockResolvedValue({ status: 'opened' });
-    for (const mock of [...Object.values(gemini), addMessage, appendToLastMessage, recordActivity, onAgentAudio]) mock.mockReset();
+    const mocks = [addMessage, appendToLastMessage, addEntry, recordActivity, onAgentAudio];
+    for (const mock of [...Object.values(gemini), ...mocks]) mock.mockReset();
     connect.mockReset().mockResolvedValue(gemini);
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
     const eventEmitter = new EventEmitter2();
@@ -57,6 +60,7 @@ describe('VoiceService', () => {
       { getChat, addMessage, appendToLastMessage } as unknown as AgentService,
       { definitions, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
+      { addEntry } as unknown as SessionLogService,
       { connect } as unknown as GeminiLiveClient,
       new VoiceConnectionRepository(),
       eventEmitter,
@@ -183,11 +187,75 @@ describe('VoiceService', () => {
     handlers.onInterrupted();
     handlers.onToolCallsCancelled(['1']);
 
-    voice.reportSaveOutcome(new ContactSaveFinishedEvent('b', outcome));
+    voice.reportLateSave(new ContactSaveFinishedEvent('b', outcome));
     expect(gemini.sendText).not.toHaveBeenCalled();
 
-    voice.reportSaveOutcome(new ContactSaveFinishedEvent('a', outcome));
+    voice.reportLateSave(new ContactSaveFinishedEvent('a', outcome));
     expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining(message)]]);
+  });
+
+  describe('session log', () => {
+    const getEntries = () => addEntry.mock.calls.map(([sessionId, content]) => ({ sessionId, ...content }));
+
+    it('logs whole phrases, tool calls, results and interruptions, in order', async () => {
+      const handlers = await startVoice();
+      addEntry.mockClear();
+
+      handlers.onUserTranscript('Create a');
+      handlers.onUserTranscript(' contact');
+      handlers.onToolCalled({ id: '1', name: 'open_form', args: { a: 1 } });
+      await vi.waitFor(() => expect(gemini.sendToolResult).toHaveBeenCalled());
+      handlers.onAgentTranscript('The form is open');
+      handlers.onInterrupted();
+      handlers.onTurnCompleted();
+      handlers.onUserTranscript('Wait');
+      handlers.onAgentTranscript('Yes?');
+
+      expect(getEntries()).toEqual([
+        { sessionId: 'a', kind: 'heard', text: 'Create a contact' },
+        { sessionId: 'a', kind: 'decided', tool: 'open_form', args: { a: 1 } },
+        {
+          sessionId: 'a',
+          kind: 'saw',
+          tool: 'open_form',
+          result: { status: 'opened' },
+          durationMs: expect.any(Number),
+        },
+        { sessionId: 'a', kind: 'interrupted' },
+        { sessionId: 'a', kind: 'heard', text: 'Wait' },
+      ]);
+    });
+
+    it('logs the result of a cancelled call once, even though Gemini does not get it', async () => {
+      let finishSave!: (result: GeminiLiveToolResult) => void;
+      runTool.mockReturnValueOnce(new Promise((resolve) => (finishSave = resolve)));
+      const handlers = await startVoice();
+      handlers.onToolCalled({ id: '1', name: 'save', args: {} });
+      await vi.waitFor(() => expect(runTool).toHaveBeenCalled());
+      addEntry.mockClear();
+
+      handlers.onToolCallsCancelled(['1']);
+      finishSave({ status: SaveOutcome.Saved });
+
+      await vi.waitFor(() =>
+        expect(getEntries()).toMatchObject([{ kind: 'saw', tool: 'save', result: { status: 'saved' } }]),
+      );
+      expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
+
+    it('logs a late save, and the connection without its error details', async () => {
+      const handlers = await startVoice();
+      voice.reportLateSave(new ContactSaveFinishedEvent('a', SaveOutcome.Unclear));
+      handlers.onUserTranscript('Hello');
+      handlers.onClosed('1011 secret details');
+
+      expect(getEntries()).toEqual([
+        { sessionId: 'a', kind: 'connection', status: 'connected' },
+        { sessionId: 'a', kind: 'saw', tool: 'save', result: { status: 'unclear' } },
+        { sessionId: 'a', kind: 'heard', text: 'Hello' },
+        { sessionId: 'a', kind: 'connection', status: 'reconnecting' },
+      ]);
+    });
   });
 
   describe('tools', () => {

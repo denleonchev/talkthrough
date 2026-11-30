@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import { type AudioChunk, type ChatMessage, VoiceConnectionStatus } from '@talkthrough/shared';
+import { type AudioChunk, type ChatMessage, SessionLogKind, VoiceConnectionStatus } from '@talkthrough/shared';
+import { ToolName } from '../agent-tools/agent-tool';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
@@ -12,6 +13,7 @@ import {
   ResumptionRefusedError,
 } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
+import { SessionLogService } from '../session-log/session-log.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
 import { AgentInterruptedEvent } from './agent-interrupted.event';
@@ -43,6 +45,7 @@ export class VoiceService {
     private readonly agentService: AgentService,
     private readonly agentToolsService: AgentToolsService,
     private readonly sessionsService: SessionsService,
+    private readonly sessionLogService: SessionLogService,
     private readonly geminiLiveClient: GeminiLiveClient,
     private readonly voiceConnectionRepository: VoiceConnectionRepository,
     private readonly eventEmitter: EventEmitter2,
@@ -64,9 +67,18 @@ export class VoiceService {
     connection?.gemini?.close();
   }
 
-  // Not a tool result: if the user interrupts the agent, Gemini cancels the call and never gets its result.
   @OnEvent(ContactSaveFinishedEvent.eventName)
-  reportSaveOutcome({ sessionId, outcome }: ContactSaveFinishedEvent) {
+  reportLateSave({ sessionId, outcome }: ContactSaveFinishedEvent) {
+    this.sessionLogService.addEntry(sessionId, {
+      kind: SessionLogKind.Saw,
+      tool: ToolName.Save,
+      result: { status: outcome },
+    });
+    this.sendSaveOutcome(sessionId, outcome);
+  }
+
+  // Not a tool result: if the user interrupts the agent, Gemini cancels the call and never gets its result.
+  private sendSaveOutcome(sessionId: string, outcome: SaveOutcome) {
     this.voiceConnectionRepository.get(sessionId)?.gemini?.sendText(SAVE_MESSAGES[outcome]);
   }
 
@@ -109,6 +121,13 @@ export class VoiceService {
     const cancelledCallIds = new Set<string>();
     let previousTool = Promise.resolve();
     let currentAuthor: ChatMessage['author'] | null = null;
+    let heardText = '';
+
+    const logHeardText = () => {
+      const text = heardText.trim();
+      heardText = '';
+      if (text) this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Heard, text });
+    };
 
     // A transcript comes in parts. A new message starts when the author changes or the turn ends.
     const addTranscript = (author: ChatMessage['author'], text: string) => {
@@ -122,14 +141,17 @@ export class VoiceService {
       const isNeeded = () => this.isCurrent(sessionId, connection) && !cancelledCallIds.has(call.id);
       if (!isNeeded()) return;
       this.sessionsService.recordActivity(sessionId);
+      const startedAt = Date.now();
       const result = await this.agentToolsService.runTool(sessionId, call.name, call.args);
+      const durationMs = Date.now() - startedAt;
       this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
+      this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Saw, tool: call.name, result, durationMs });
       if (isNeeded()) {
         connection.gemini?.sendToolResult(call, result);
         return;
       }
       const saveOutcome = Object.values(SaveOutcome).find((outcome) => outcome === result.status);
-      if (saveOutcome) this.reportSaveOutcome(new ContactSaveFinishedEvent(sessionId, saveOutcome));
+      if (saveOutcome) this.sendSaveOutcome(sessionId, saveOutcome);
     };
 
     return {
@@ -141,16 +163,29 @@ export class VoiceService {
       onUserTranscript: (text) => {
         this.sessionsService.recordActivity(sessionId);
         addTranscript('user', text);
+        if (this.isCurrent(sessionId, connection)) heardText += text;
       },
-      onAgentTranscript: (text) => addTranscript('agent', text),
+      onAgentTranscript: (text) => {
+        logHeardText();
+        addTranscript('agent', text);
+      },
       onInterrupted: () => {
         if (!this.isCurrent(sessionId, connection)) return;
+        this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Interrupted });
         this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
       },
       onTurnCompleted: () => {
+        logHeardText();
         currentAuthor = null;
       },
       onToolCalled: (call) => {
+        if (!this.isCurrent(sessionId, connection)) return;
+        logHeardText();
+        this.sessionLogService.addEntry(sessionId, {
+          kind: SessionLogKind.Decided,
+          tool: call.name,
+          args: call.args,
+        });
         previousTool = previousTool.then(() => runTool(call));
       },
       onToolCallsCancelled: (callIds) => callIds.forEach((id) => cancelledCallIds.add(id)),
@@ -161,6 +196,7 @@ export class VoiceService {
       },
       onClosed: (reason) => {
         this.logger.warn({ sessionId, reason }, 'Gemini closed the voice connection');
+        logHeardText();
         this.reportConnection(sessionId, connection, VoiceConnectionStatus.Reconnecting);
         this.allowReconnectLater(sessionId, connection);
       },
@@ -169,6 +205,7 @@ export class VoiceService {
 
   private reportConnection(sessionId: string, connection: VoiceConnection, status: VoiceConnectionStatus) {
     if (!this.isCurrent(sessionId, connection)) return;
+    this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Connection, status });
     this.eventEmitter.emit(
       VoiceConnectionUpdatedEvent.eventName,
       new VoiceConnectionUpdatedEvent(sessionId, status),

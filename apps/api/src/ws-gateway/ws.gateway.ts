@@ -24,6 +24,8 @@ import { ChatUpdatedEvent } from '../agent/chat-updated.event';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { ScreencastService } from '../screencast/screencast.service';
+import { SessionLogEntryAddedEvent } from '../session-log/session-log-entry-added.event';
+import { SessionLogService } from '../session-log/session-log.service';
 import { AgentAudioGeneratedEvent } from '../voice/agent-audio-generated.event';
 import { AgentInterruptedEvent } from '../voice/agent-interrupted.event';
 import { VoiceConnectionUpdatedEvent } from '../voice/voice-connection-updated.event';
@@ -54,6 +56,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly screencastService: ScreencastService,
     private readonly agentService: AgentService,
     private readonly voiceService: VoiceService,
+    private readonly sessionLogService: SessionLogService,
   ) {}
 
   @OnEvent(SessionEndedEvent.eventName)
@@ -82,6 +85,11 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.server.to(sessionId).emit(SocketEvent.VoiceConnectionUpdated, status);
   }
 
+  @OnEvent(SessionLogEntryAddedEvent.eventName)
+  sendSessionLogEntry({ sessionId, entry }: SessionLogEntryAddedEvent) {
+    this.server.to(sessionId).emit(SocketEvent.SessionLogEntryAdded, entry);
+  }
+
   async handleConnection(socket: SessionSocket) {
     const previousId: unknown = socket.handshake.auth.sessionId;
     const rejoinedId = typeof previousId === 'string' && this.scenarioRunner.rejoin(previousId) ? previousId : null;
@@ -98,6 +106,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         socket.data.online = true;
         socket.emit(SocketEvent.Session, sessionId);
         socket.emit(SocketEvent.ChatUpdated, this.agentService.getChat(sessionId));
+        socket.emit(SocketEvent.SessionLogLoaded, this.sessionLogService.getEntries(sessionId));
         try {
           await this.startScreencast(socket);
         } finally {
