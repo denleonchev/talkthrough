@@ -25,7 +25,6 @@ export function StartScreen({ waitingText }: { waitingText: string | null }) {
     <div className="start-screen">
       <div className="start-screen-content">
         <h2>Talk to the agent — it will create a contact in EspoCRM for you</h2>
-        <div className="start-screen-hint">Try: “Help me add a new contact”</div>
         <button disabled={waitingText !== null || !isLoggedIn || isStarting} onClick={start}>
           <MicrophoneIcon />
           Start conversation
