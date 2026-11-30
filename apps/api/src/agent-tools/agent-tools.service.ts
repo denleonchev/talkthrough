@@ -3,6 +3,7 @@ import type { GeminiLiveTool, GeminiLiveToolResult } from '../gemini-live/gemini
 import { type AgentTool, ToolStatus } from './agent-tool';
 import { FillFieldsTool } from './fill-fields.tool';
 import { OpenContactFormTool } from './open-contact-form.tool';
+import { ReadBackTool } from './read-back.tool';
 import { ReadFormTool } from './read-form.tool';
 
 @Injectable()
@@ -10,8 +11,13 @@ export class AgentToolsService {
   readonly definitions: GeminiLiveTool[];
   private readonly tools: AgentTool[];
 
-  constructor(openContactFormTool: OpenContactFormTool, readFormTool: ReadFormTool, fillFieldsTool: FillFieldsTool) {
-    this.tools = [openContactFormTool, readFormTool, fillFieldsTool];
+  constructor(
+    openContactFormTool: OpenContactFormTool,
+    readFormTool: ReadFormTool,
+    fillFieldsTool: FillFieldsTool,
+    readBackTool: ReadBackTool,
+  ) {
+    this.tools = [openContactFormTool, readFormTool, fillFieldsTool, readBackTool];
     this.definitions = this.tools.map(({ definition }) => definition);
   }
 
