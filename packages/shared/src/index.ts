@@ -10,6 +10,8 @@ export const SocketEvent = {
   Failed: 'failed',
   ChatUpdated: 'chat-updated',
   Message: 'message',
+  UserAudioRecorded: 'user-audio-recorded',
+  AgentAudioGenerated: 'agent-audio-generated',
 } as const;
 
 export const FailureCode = {
@@ -26,7 +28,7 @@ export type Jpeg = ArrayBuffer | Uint8Array<ArrayBuffer>;
 
 export interface AudioChunk {
   /** Mono, 16-bit, little-endian. */
-  pcm: ArrayBuffer;
+  pcm: ArrayBuffer | Uint8Array<ArrayBuffer>;
   sampleRate: number;
 }
 
@@ -45,8 +47,10 @@ export interface ServerToClientEvents {
   [SocketEvent.Frame]: (jpeg: Jpeg, confirm: () => void) => void;
   [SocketEvent.Failed]: (code: FailureCode) => void;
   [SocketEvent.ChatUpdated]: (chat: Chat | null) => void;
+  [SocketEvent.AgentAudioGenerated]: (chunk: AudioChunk) => void;
 }
 
 export interface ClientToServerEvents {
   [SocketEvent.Message]: (text: string) => void;
+  [SocketEvent.UserAudioRecorded]: (chunk: AudioChunk) => void;
 }

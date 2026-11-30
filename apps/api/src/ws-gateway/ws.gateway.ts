@@ -11,6 +11,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import {
+  type AudioChunk,
   type ClientToServerEvents,
   FailureCode,
   type ServerToClientEvents,
@@ -23,6 +24,8 @@ import { ChatUpdatedEvent } from '../agent/chat-updated.event';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { ScreencastService } from '../screencast/screencast.service';
+import { AgentAudioGeneratedEvent } from '../voice/agent-audio-generated.event';
+import { VoiceService } from '../voice/voice.service';
 
 const FRAME_CONFIRM_TIMEOUT_MS = 5_000;
 
@@ -32,6 +35,11 @@ type SessionSocket = Socket<
   DefaultEventsMap,
   { sessionId: string; online: boolean }
 >;
+
+const isAudioChunk = (value: unknown): value is AudioChunk => {
+  const { pcm, sampleRate } = (value ?? {}) as Partial<Record<keyof AudioChunk, unknown>>;
+  return Buffer.isBuffer(pcm) && typeof sampleRate === 'number';
+};
 
 @WebSocketGateway({ path: SOCKET_PATH, serveClient: false, maxHttpBufferSize: 10_000 })
 export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -43,6 +51,7 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly scenarioRunner: ScenarioRunner,
     private readonly screencastService: ScreencastService,
     private readonly agentService: AgentService,
+    private readonly voiceService: VoiceService,
   ) {}
 
   @OnEvent(SessionEndedEvent.eventName)
@@ -54,6 +63,11 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @OnEvent(ChatUpdatedEvent.eventName)
   sendChat({ sessionId, chat }: ChatUpdatedEvent) {
     this.server.to(sessionId).emit(SocketEvent.ChatUpdated, chat);
+  }
+
+  @OnEvent(AgentAudioGeneratedEvent.eventName)
+  sendAgentAudio({ sessionId, chunk }: AgentAudioGeneratedEvent) {
+    this.server.to(sessionId).emit(SocketEvent.AgentAudioGenerated, chunk);
   }
 
   async handleConnection(socket: SessionSocket) {
@@ -91,6 +105,12 @@ export class WsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   handleMessage(@ConnectedSocket() socket: SessionSocket, @MessageBody() text: unknown) {
     const { sessionId, online } = socket.data;
     if (online && typeof text === 'string') this.agentService.receiveMessage(sessionId, text);
+  }
+
+  @SubscribeMessage(SocketEvent.UserAudioRecorded)
+  handleAudio(@ConnectedSocket() socket: SessionSocket, @MessageBody() chunk: unknown) {
+    const { sessionId, online } = socket.data;
+    if (online && isAudioChunk(chunk)) void this.voiceService.receiveAudio(sessionId, chunk);
   }
 
   async handleDisconnect(socket: SessionSocket) {

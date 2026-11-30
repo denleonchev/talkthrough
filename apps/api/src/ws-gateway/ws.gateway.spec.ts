@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import {
+  type AudioChunk,
   type Chat,
   type ClientToServerEvents,
   FailureCode,
@@ -18,7 +19,9 @@ import { BrowserContextManager } from '../browser-context/browser-context.manage
 import { CrmService } from '../crm/crm.service';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
+import { VoiceService } from '../voice/voice.service';
 import { WsGatewayModule } from './ws-gateway.module';
+import { WsGateway } from './ws.gateway';
 
 const isJpeg = (frame: unknown) => Buffer.isBuffer(frame) && frame.readUInt16BE(0) === 0xffd8;
 
@@ -377,5 +380,89 @@ describe('chat', () => {
     await vi.waitFor(() => expect(socket.connected).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(receive).not.toHaveBeenCalled();
+  });
+});
+
+describe('audio', () => {
+  const chunk = { pcm: Buffer.from([1, 2, 3, 4]), sampleRate: 48_000 };
+
+  const connectAndLogIn = async () => {
+    const client = connect();
+    const audio: AudioChunk[] = [];
+    client.socket.on(SocketEvent.AgentAudioGenerated, (received) => audio.push(received));
+    await vi.waitFor(() => expect(client.chats.at(-1)).toEqual({ messages: [], isReplying: false }));
+    return { ...client, audio };
+  };
+
+  it('sends the audio back in order, only to the page of the session', async () => {
+    const first = await connectAndLogIn();
+    const second = await connectAndLogIn();
+    const nextChunk = { pcm: Buffer.from([5, 6]), sampleRate: 44_100 };
+
+    first.socket.emit(SocketEvent.UserAudioRecorded, chunk);
+    first.socket.emit(SocketEvent.UserAudioRecorded, nextChunk);
+
+    await vi.waitFor(() => expect(first.audio).toEqual([chunk, nextChunk]), { timeout: 4_000 });
+    expect(second.audio).toEqual([]);
+  }, 10_000);
+
+  it('drops the delayed audio when the session ends', async () => {
+    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
+    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio');
+    const { socket, sessionId } = await connectAndLogIn();
+    socket.emit(SocketEvent.UserAudioRecorded, chunk);
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+
+    await app.get(ScenarioRunner).stop(await sessionId);
+    await receive.mock.results[0]!.value;
+
+    expect(onAudio).not.toHaveBeenCalled();
+  }, 10_000);
+
+  it('refuses audio before the CRM login', async () => {
+    logIn.mockReturnValueOnce(new Promise(() => undefined));
+    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
+    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio');
+    const { socket, sessionId } = connect();
+    await sessionId;
+
+    socket.emit(SocketEvent.UserAudioRecorded, chunk);
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+    await receive.mock.results[0]!.value;
+
+    expect(onAudio).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    undefined,
+    null,
+    'audio',
+    {},
+    { pcm: 'audio', sampleRate: 48_000 },
+    { pcm: chunk.pcm, sampleRate: '48000' },
+  ])('ignores anything but audio (%#)', async (value) => {
+    const receive = vi.spyOn(app.get(VoiceService), 'receiveAudio').mockResolvedValue();
+    const { socket } = await connectAndLogIn();
+
+    socket.emit(SocketEvent.UserAudioRecorded, value as never);
+    socket.emit(SocketEvent.UserAudioRecorded, chunk);
+
+    await vi.waitFor(() => expect(receive).toHaveBeenCalled());
+    expect(receive.mock.calls.map(([, received]) => received)).toEqual([chunk]);
+  });
+
+  it.each([
+    { pcm: Buffer.alloc(0), sampleRate: 48_000 },
+    { pcm: Buffer.alloc(3), sampleRate: 48_000 },
+    { pcm: chunk.pcm, sampleRate: 0 },
+    { pcm: chunk.pcm, sampleRate: Number.NaN },
+    { pcm: chunk.pcm, sampleRate: 1_000_000 },
+  ])('refuses broken audio (%#)', async (broken) => {
+    const onAudio = vi.spyOn(app.get(WsGateway), 'sendAgentAudio');
+    const { sessionId } = await connectAndLogIn();
+
+    await app.get(VoiceService).receiveAudio(await sessionId, broken);
+
+    expect(onAudio).not.toHaveBeenCalled();
   });
 });

@@ -2,9 +2,11 @@ import type { AudioChunk } from '@talkthrough/shared';
 import { useCallback, useEffect, useRef } from 'react';
 
 const MAX_SAMPLE = 32_767;
+const START_DELAY_SECONDS = 0.1;
 
 const toAudioBuffer = (context: AudioContext, { pcm, sampleRate }: AudioChunk) => {
-  const samples = Float32Array.from(new Int16Array(pcm), (sample) => sample / MAX_SAMPLE);
+  const pcmBuffer = pcm instanceof ArrayBuffer ? pcm : pcm.slice().buffer;
+  const samples = Float32Array.from(new Int16Array(pcmBuffer), (sample) => sample / MAX_SAMPLE);
   const buffer = context.createBuffer(1, samples.length, sampleRate);
   buffer.copyToChannel(samples, 0);
   return buffer;
@@ -26,7 +28,8 @@ export function useAudioPlayer() {
     source.buffer = toAudioBuffer(context, chunk);
     source.connect(context.destination);
 
-    const startAt = Math.max(nextStartRef.current, context.currentTime);
+    const isQueueEmpty = nextStartRef.current <= context.currentTime;
+    const startAt = isQueueEmpty ? context.currentTime + START_DELAY_SECONDS : nextStartRef.current;
     source.start(startAt);
     nextStartRef.current = startAt + source.buffer.duration;
   }, []);
