@@ -11,11 +11,15 @@ const FRAME_BEFORE_CLICK_MS = 600;
 const PAUSE_ON_CONTACTS_MS = 1_000;
 const FRAME_BEFORE_CREATE_CLICK_MS = 1_000;
 const FRAME_BEFORE_SAVE_CLICK_MS = 1_000;
+const FRAME_BEFORE_CANCEL_CLICK_MS = 1_000;
+const DUPLICATE_WARNING_TIMEOUT_MS = 2_000;
 const FRAME_AFTER_FILL_MS = 2_500;
 const CONTACT_FORM_HASH = '#Contact/create';
 const SAVED_CONTACT_HASH = '#Contact/view/';
 const CREATE_CONTACT_PATH = '/api/v1/Contact';
 const ERROR_NOTIFICATION = '#notification.alert-danger';
+const CANCEL_DUPLICATE = '[id^="duplicate-modal-container"] button[data-name="cancel"]';
+const HTTP_CONFLICT = 409;
 const FORM_CELL = '.cell[data-name]:not([data-name="birthday"])'; // The birthday field clears typed text.
 // "Select" fields link to other records.
 const CONTROL =
@@ -157,6 +161,7 @@ export class CrmService {
     const isCreateRequest = (request: Request) =>
       request.method() === 'POST' && new URL(request.url()).pathname.endsWith(CREATE_CONTACT_PATH);
     let isRequestSent = false;
+    let isConflict = false;
     let reportRefused!: (outcome: SaveOutcome) => void;
     const refused = new Promise<SaveOutcome>((resolve) => (reportRefused = resolve));
     const handleRequest = (request: Request) => {
@@ -164,7 +169,9 @@ export class CrmService {
     };
     const handleResponse = (response: Response) => {
       const isRefused = response.status() >= 400 && response.status() < 500;
-      if (isRefused && isCreateRequest(response.request())) reportRefused(SaveOutcome.NotSaved);
+      if (!isRefused || !isCreateRequest(response.request())) return;
+      isConflict = response.status() === HTTP_CONFLICT;
+      reportRefused(SaveOutcome.NotSaved);
     };
 
     page.on('request', handleRequest);
@@ -176,10 +183,26 @@ export class CrmService {
         if (pageAfterSave === PageAfterSave.SavedContact) return SaveOutcome.Saved;
         return isRequestSent ? SaveOutcome.Unclear : SaveOutcome.NotSaved;
       };
-      return await Promise.race([refused, checkPage()]);
+      const outcome = await Promise.race([refused, checkPage()]);
+      if (isConflict) await this.tryToCloseDuplicateWarning(page);
+      return outcome;
     } finally {
       page.off('request', handleRequest);
       page.off('response', handleResponse);
+    }
+  }
+
+  // The warning covers Save, so the next save would fail. Its other button creates the duplicate.
+  private async tryToCloseDuplicateWarning(page: Page) {
+    const cancelButton = page.locator(CANCEL_DUPLICATE);
+    const timeout = { timeout: DUPLICATE_WARNING_TIMEOUT_MS };
+    try {
+      await cancelButton.waitFor(timeout);
+      await this.showBeforeClick(cancelButton, FRAME_BEFORE_CANCEL_CLICK_MS);
+      await cancelButton.click(timeout);
+      await cancelButton.waitFor({ state: 'hidden', ...timeout });
+    } catch (error) {
+      this.logger.warn({ err: error }, 'Could not close the duplicate warning');
     }
   }
 

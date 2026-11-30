@@ -281,6 +281,7 @@ describe('filling in the contact form', () => {
 
 const savePage = `<body><main></main></body><script>
   const main = document.querySelector('main');
+  let createdDuplicates = 0;
   let notify = (text, type) => {
     document.getElementById('notification')?.remove();
     document.body.insertAdjacentHTML('beforeend', '<div id="notification" class="alert-' + type + '">' + text + '</div>');
@@ -292,7 +293,12 @@ const savePage = `<body><main></main></body><script>
     if (!values.lastName) return notify('Not valid', 'danger');
     notify('Saving...', 'warning');
     const response = await fetch('/api/v1/Contact', { method: 'POST', body: JSON.stringify(values) }).catch(() => null);
-    if (response?.status === 409) return;
+    if (response?.status === 409) return setTimeout(() => {
+      document.body.insertAdjacentHTML('beforeend',
+        '<div id="duplicate-modal-container-1" style="position: fixed; inset: 0; background: white">' +
+        '<button data-name="save" onclick="createdDuplicates++">Create</button>' +
+        '<button data-name="cancel" onclick="setTimeout(() => this.parentElement.remove(), 200)">Cancel</button></div>');
+    }, 300);
     if (!response?.ok) return notify('Error', 'danger');
     const saved = await response.json();
     location.hash = '#Contact/view/1';
@@ -365,8 +371,32 @@ describe('saving the contact', () => {
     expect(saveRequests).toBe(0);
   });
 
-  it.each([400, 409])('is not saved when EspoCRM answers %i', async (status) => {
-    answerSave = (_, response) => response.writeHead(status).end();
+  it('is not saved when EspoCRM answers 400', async () => {
+    answerSave = (_, response) => response.writeHead(400).end();
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.NotSaved);
+    expect(saveRequests).toBe(1);
+  });
+
+  it('cancels the duplicate warning, keeps the form and can save again', async () => {
+    const answerNormally = answerSave;
+    answerSave = (_, response) => response.writeHead(409).end();
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.NotSaved);
+    expect(await page.locator('[id^="duplicate-modal-container"]').count()).toBe(0);
+    expect(await page.evaluate('createdDuplicates')).toBe(0);
+    expect(await page.getByPlaceholder('Last Name').inputValue()).toBe('Petrenko');
+    expect(saveRequests).toBe(1);
+
+    answerSave = answerNormally;
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+    expect(saveRequests).toBe(2);
+  });
+
+  it('is not saved when the duplicate warning cannot be closed', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    await page.evaluate('setTimeout = () => undefined');
+    answerSave = (_, response) => response.writeHead(409).end();
 
     expect(await crmService.saveContact('a')).toBe(SaveOutcome.NotSaved);
     expect(saveRequests).toBe(1);
