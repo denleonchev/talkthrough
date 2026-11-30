@@ -8,6 +8,8 @@ import {
   type ClientToServerEvents,
   FailureCode,
   type Jpeg,
+  type SessionLogEntry,
+  SessionLogKind,
   SocketEvent,
   type ServerToClientEvents,
   SOCKET_PATH,
@@ -20,6 +22,7 @@ import { CrmService } from '../crm/crm.service';
 import { GeminiLiveClient } from '../gemini-live/gemini-live.client';
 import { ScenarioRunner } from '../scenario/scenario.runner';
 import { ScreencastService } from '../screencast/screencast.service';
+import { SessionLogService } from '../session-log/session-log.service';
 import { VoiceService } from '../voice/voice.service';
 import { WsGatewayModule } from './ws-gateway.module';
 
@@ -45,6 +48,8 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
   clients.push(socket);
   const chats: (Chat | null)[] = [];
   socket.on(SocketEvent.ChatUpdated, (chat) => chats.push(chat));
+  const logs: SessionLogEntry[][] = [];
+  socket.on(SocketEvent.SessionLogLoaded, (entries) => logs.push(entries));
   const frames: Jpeg[] = [];
   const confirms: (() => void)[] = [];
   const result = new Promise<Jpeg | FailureCode>((resolve) => {
@@ -57,7 +62,7 @@ const connect = (previousId?: string, { autoConfirm = true } = {}) => {
     socket.on(SocketEvent.Failed, resolve);
   });
   const sessionId = new Promise<string>((resolve) => socket.on(SocketEvent.Session, resolve));
-  return { socket, result, sessionId, frames, confirms, chats };
+  return { socket, result, sessionId, frames, confirms, chats, logs };
 };
 
 beforeEach(async () => {
@@ -365,6 +370,26 @@ describe('chat', () => {
 
     expect(app.get(AgentService).getChat(id)).toBeNull();
   });
+});
+
+it('sends log entries only to the page of the session, and the whole log when the page returns', async () => {
+  const first = connect();
+  const second = connect();
+  const added: SessionLogEntry[] = [];
+  const onOtherAdded = vi.fn();
+  first.socket.on(SocketEvent.SessionLogEntryAdded, (entry) => added.push(entry));
+  second.socket.on(SocketEvent.SessionLogEntryAdded, onOtherAdded);
+  await vi.waitFor(() => expect([first.chats.length, second.chats.length]).toEqual([2, 2]));
+  expect([first.logs, second.logs]).toEqual([[[]], [[]]]);
+  const firstId = await first.sessionId;
+
+  app.get(SessionLogService).addEntry(firstId, { kind: SessionLogKind.Heard, text: 'Hello' });
+
+  const entry = { at: expect.any(String), kind: 'heard', text: 'Hello' };
+  await vi.waitFor(() => expect(added).toEqual([entry]));
+  const returned = connect(firstId);
+  await vi.waitFor(() => expect(returned.logs).toEqual([[entry]]));
+  expect(onOtherAdded).not.toHaveBeenCalled();
 });
 
 describe('audio', () => {

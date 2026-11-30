@@ -11,6 +11,8 @@ export const SocketEvent = {
   AgentAudioGenerated: 'agent-audio-generated',
   AgentInterrupted: 'agent-interrupted',
   VoiceConnectionUpdated: 'voice-connection-updated',
+  SessionLogLoaded: 'session-log-loaded',
+  SessionLogEntryAdded: 'session-log-entry-added',
 } as const;
 
 export const VoiceConnectionStatus = {
@@ -60,7 +62,7 @@ export const SessionLogKind = {
 export type SessionLogContent =
   | { kind: typeof SessionLogKind.Heard; text: string }
   | { kind: typeof SessionLogKind.Decided; tool: string; args: Record<string, unknown> }
-  | { kind: typeof SessionLogKind.Saw; tool: string; result: Record<string, unknown>; durationMs: number }
+  | { kind: typeof SessionLogKind.Saw; tool: string; result: Record<string, unknown>; durationMs?: number }
   | { kind: typeof SessionLogKind.Interrupted }
   | { kind: typeof SessionLogKind.Connection; status: VoiceConnectionStatus };
 
@@ -75,6 +77,8 @@ export interface ServerToClientEvents {
   [SocketEvent.AgentAudioGenerated]: (chunk: AudioChunk) => void;
   [SocketEvent.AgentInterrupted]: () => void;
   [SocketEvent.VoiceConnectionUpdated]: (status: VoiceConnectionStatus) => void;
+  [SocketEvent.SessionLogLoaded]: (entries: SessionLogEntry[]) => void;
+  [SocketEvent.SessionLogEntryAdded]: (entry: SessionLogEntry) => void;
 }
 
 export interface ClientToServerEvents {
