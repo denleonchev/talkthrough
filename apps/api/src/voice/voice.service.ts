@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import type { AudioChunk } from '@talkthrough/shared';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
+import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
+import { SaveOutcome } from '../crm/crm.service';
 import {
   GeminiLiveClient,
   type GeminiLiveHandlers,
@@ -21,6 +23,13 @@ const AGENT_SAMPLE_RATE = 24_000;
 const RECONNECT_DELAY_MS = 5_000;
 const LANGUAGE_CODE = 'en';
 const GREETING_REQUEST = 'The user has just joined. Greet them in one sentence.';
+const SAVE_MESSAGES: Record<SaveOutcome, string> = {
+  [SaveOutcome.Saved]:
+    '[CRM] The contact is saved. Its page is open and shows the values from the form. Tell the user.',
+  [SaveOutcome.NotSaved]: '[CRM] The contact is not saved. Tell the user and ask whether to change something.',
+  [SaveOutcome.Unclear]:
+    '[CRM] It is unclear whether the contact was saved. Tell the user and say that you will not save it again.',
+};
 
 @Injectable()
 export class VoiceService {
@@ -48,6 +57,12 @@ export class VoiceService {
     const connection = this.voiceConnectionRepository.get(sessionId);
     this.voiceConnectionRepository.remove(sessionId);
     connection?.gemini?.close();
+  }
+
+  // Not a tool result: if the user interrupts the agent, Gemini cancels the call and never gets its result.
+  @OnEvent(ContactSaveFinishedEvent.eventName)
+  reportSaveOutcome({ sessionId, outcome }: ContactSaveFinishedEvent) {
+    this.voiceConnectionRepository.get(sessionId)?.gemini?.sendText(SAVE_MESSAGES[outcome]);
   }
 
   private async connect(sessionId: string) {

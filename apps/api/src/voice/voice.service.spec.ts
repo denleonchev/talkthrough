@@ -3,7 +3,9 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Chat } from '@talkthrough/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentToolsService } from '../agent-tools/agent-tools.service';
+import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import type { AgentService } from '../agent/agent.service';
+import { SaveOutcome } from '../crm/crm.service';
 import type { GeminiLiveClient, GeminiLiveToolResult } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import type { SessionsService } from '../sessions/sessions.service';
@@ -125,6 +127,23 @@ describe('VoiceService', () => {
 
     await vi.waitFor(() => expect(gemini.close).toHaveBeenCalledTimes(1));
     expect(gemini.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [SaveOutcome.Saved, '[CRM] The contact is saved.'],
+    [SaveOutcome.NotSaved, '[CRM] The contact is not saved.'],
+    [SaveOutcome.Unclear, '[CRM] It is unclear'],
+  ])('tells the agent that the save outcome is %s, even after an interruption', async (outcome, message) => {
+    const handlers = await startVoice();
+    gemini.sendText.mockClear();
+    handlers.onInterrupted();
+    handlers.onToolCallsCancelled(['1']);
+
+    voice.reportSaveOutcome(new ContactSaveFinishedEvent('b', outcome));
+    expect(gemini.sendText).not.toHaveBeenCalled();
+
+    voice.reportSaveOutcome(new ContactSaveFinishedEvent('a', outcome));
+    expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining(message)]]);
   });
 
   describe('tools', () => {
