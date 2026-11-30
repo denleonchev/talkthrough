@@ -6,6 +6,7 @@ import { GeminiLiveClient, type GeminiLiveHandlers } from '../gemini-live/gemini
 import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
+import { AgentInterruptedEvent } from './agent-interrupted.event';
 import { type VoiceConnection, VoiceConnectionRepository } from './voice-connection.repository';
 
 const MIN_SAMPLE_RATE = 8_000;
@@ -76,6 +77,10 @@ export class VoiceService {
         this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
       },
       onUserTranscript: () => this.sessionsService.recordActivity(sessionId),
+      onInterrupted: () => {
+        if (!this.isCurrent(sessionId, connection)) return;
+        this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
+      },
       onClosed: (reason) => {
         this.logger.warn({ sessionId, reason }, 'Gemini closed the voice connection');
         this.allowReconnectLater(sessionId, connection);

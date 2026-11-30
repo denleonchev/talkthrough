@@ -36,6 +36,7 @@ describe('GeminiLiveClient', () => {
     handlers = {
       onAgentAudio: record('agentAudio'),
       onUserTranscript: record('userTranscript'),
+      onInterrupted: record('interrupted'),
       onClosed: record('closed'),
     };
     httpServer = createServer();
@@ -88,7 +89,7 @@ describe('GeminiLiveClient', () => {
     expect(received).toMatchObject([{ setup: { model: 'models/gemini-3.8-live' } }]);
   });
 
-  it('passes on user transcripts and agent audio, in order', async () => {
+  it('passes on user transcripts, agent audio and interruptions, in order', async () => {
     const pcm = Buffer.from([1, 2, 3, 4]);
     await connect();
 
@@ -99,10 +100,13 @@ describe('GeminiLiveClient', () => {
       },
     });
 
+    send({ serverContent: { interrupted: true } });
+
     await vi.waitFor(() =>
       expect(calls).toEqual([
         ['userTranscript', 'Hello'],
         ['agentAudio', pcm],
+        ['interrupted'],
       ]),
     );
   });

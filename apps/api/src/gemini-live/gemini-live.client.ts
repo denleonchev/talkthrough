@@ -24,6 +24,7 @@ export interface GeminiLiveOptions {
 export interface GeminiLiveHandlers {
   onAgentAudio: (pcm: Buffer<ArrayBuffer>) => void;
   onUserTranscript: (text: string) => void;
+  onInterrupted: () => void;
   onClosed: (reason: string) => void;
 }
 
@@ -120,6 +121,7 @@ export class GeminiLiveClient {
   }
 
   private handleMessage({ serverContent }: LiveServerMessage, handlers: GeminiLiveHandlers) {
+    if (serverContent?.interrupted) handlers.onInterrupted();
     if (serverContent?.inputTranscription?.text) handlers.onUserTranscript(serverContent.inputTranscription.text);
     for (const { inlineData } of serverContent?.modelTurn?.parts ?? []) {
       if (inlineData?.data) handlers.onAgentAudio(Buffer.from(inlineData.data, 'base64'));

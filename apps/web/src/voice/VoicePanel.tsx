@@ -22,6 +22,7 @@ export function VoicePanel() {
   const player = useAudioPlayer();
   const { isLoggedIn, sendAudio } = useVoiceSocket({
     onAgentAudio: player.play,
+    onAgentInterrupted: player.stop,
     onDisconnect: () => {
       stop();
       player.stop();
