@@ -5,11 +5,14 @@ import { SCENARIOS } from './scenarios';
 const RUNS = Number(process.env.EVAL_RUNS ?? 1);
 const RUN_TIMEOUT_MS = 180_000;
 
-function describeResult({ heard, toolCalls, form }: ConversationResult): string {
+function describeResult({ heard, toolCalls, replies, form }: ConversationResult): string {
   const lines = [`heard: ${heard}`];
 
   for (const { phrase, name, args } of toolCalls) {
     lines.push(`call: ${name} ${JSON.stringify(args)} after "${phrase}"`);
+  }
+  for (const [phrase, reply] of Object.entries(replies)) {
+    lines.push(`reply: "${reply.trim()}" after "${phrase}"`);
   }
   lines.push(`form: ${JSON.stringify(form)}`);
 

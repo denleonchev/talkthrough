@@ -39,6 +39,7 @@ export interface ConversationResult {
   toolCalls: ToolCall[];
   form: Record<string, string>;
   savedContacts: Record<string, string>[];
+  replies: Record<string, string>;
   heard: string;
 }
 
@@ -94,6 +95,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   await moduleRef.init();
 
   const toolCalls: ToolCall[] = [];
+  const replies: Record<string, string> = {};
   let heard = '';
   let currentPhrase = '';
   let closeReason: string | null = null;
@@ -114,6 +116,10 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
       onUserTranscript: (text) => {
         heard += text;
         handlers.onUserTranscript(text);
+      },
+      onAgentTranscript: (text) => {
+        replies[currentPhrase] = (replies[currentPhrase] ?? '') + text;
+        handlers.onAgentTranscript(text);
       },
       onClosed: (reason) => {
         closeReason = reason;
@@ -152,7 +158,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
       speech = Buffer.from(nextSpeech);
       await waitForReply();
     }
-    return { toolCalls, form: crm.form, savedContacts: crm.savedContacts, heard };
+    return { toolCalls, form: crm.form, savedContacts: crm.savedContacts, replies, heard };
   } finally {
     clearInterval(microphone);
     voiceService.closeConnection(new SessionEndedEvent(SESSION_ID));
