@@ -1,9 +1,7 @@
 import { VoiceConnectionStatus } from '@talkthrough/shared';
 import { useAudioLevel } from './useAudioLevel';
-import { useAudioPlayer } from './useAudioPlayer';
-import { type MicrophoneStatus, useMicrophone } from './useMicrophone';
-import { useMicrophoneAudio } from './useMicrophoneAudio';
-import { useVoiceSocket } from './useVoiceSocket';
+import type { MicrophoneStatus } from './useMicrophone';
+import { useVoice } from './VoiceProvider';
 import './VoicePanel.css';
 
 const STATUS_TEXTS: Record<MicrophoneStatus, string> = {
@@ -24,39 +22,25 @@ function MicrophoneLevel({ stream }: { stream: MediaStream }) {
 }
 
 export function VoicePanel() {
-  const { status, stream, error, start, stop } = useMicrophone();
-  const player = useAudioPlayer();
-  const { isLoggedIn, connectionStatus, sendAudio } = useVoiceSocket({
-    onAgentAudio: player.play,
-    onAgentInterrupted: player.stop,
-    onDisconnect: () => {
-      stop();
-      player.stop();
-    },
-  });
-  useMicrophoneAudio(stream, sendAudio);
+  const { microphoneStatus, stream, error, isLoggedIn, connectionStatus, hasStarted, start, stop } = useVoice();
+  const isOff = microphoneStatus === 'off';
 
   // The server reconnects only while it receives audio from the microphone.
-  const connectionProblem = status === 'on' && connectionStatus && CONNECTION_PROBLEM_TEXTS[connectionStatus];
-  const statusText = connectionProblem || STATUS_TEXTS[status];
-
-  const handleStart = () => {
-    player.stop();
-    void start();
-  };
+  const connectionProblem =
+    microphoneStatus === 'on' && connectionStatus && CONNECTION_PROBLEM_TEXTS[connectionStatus];
+  const statusText = connectionProblem || STATUS_TEXTS[microphoneStatus];
 
   return (
     <section className="voice" aria-label="Voice">
-      {status === 'off' ? (
-        <button disabled={!isLoggedIn} onClick={handleStart}>
-          Start
+      {hasStarted && (
+        // Takes the focus from the start button, which disappears.
+        <button autoFocus disabled={isOff && !isLoggedIn} onClick={isOff ? start : stop}>
+          {isOff ? 'Continue' : 'Stop'}
         </button>
-      ) : (
-        <button onClick={stop}>Stop</button>
       )}
       <span role="status">{isLoggedIn ? statusText : 'Available after the CRM login'}</span>
       {stream && <MicrophoneLevel stream={stream} />}
-      {error && <p role="alert">{error}</p>}
+      {hasStarted && error && <p role="alert">{error}</p>}
     </section>
   );
 }
