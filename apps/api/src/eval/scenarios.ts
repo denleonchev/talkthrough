@@ -9,6 +9,7 @@ export interface Scenario {
   check: (result: ConversationResult) => void;
 }
 
+const OPEN_FORM_WITH_NAME = 'Please create a contact for John Carter.';
 const OPEN_FORM = 'Please create a new contact.';
 const READ_FORM = 'What is in the form now?';
 const SAVE = 'Please save the contact.';
@@ -30,11 +31,13 @@ const getFills = (toolCalls: ToolCall[]) =>
 
 export const SCENARIOS: Scenario[] = [
   {
-    name: 'opens the form, then fills in the name from the same request',
-    phrases: ['Please create a contact for John Carter.'],
-    check: ({ toolCalls, form }) => {
+    name: 'opens the form, fills in the name from the same request and says it',
+    phrases: [OPEN_FORM_WITH_NAME],
+    check: ({ toolCalls, form, replies }) => {
       expect(toolCalls.map(({ name }) => name)).toEqual([ToolName.OpenContactForm, ToolName.FillFields]);
       expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
+      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/John/);
+      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Carter/);
     },
   },
   {
