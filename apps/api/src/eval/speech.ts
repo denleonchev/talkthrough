@@ -12,6 +12,7 @@ const INSTRUCTIONS =
   'You are a voice recorder. Say exactly the text in quotes, word for word, and nothing else. Never answer it.';
 
 const recordings = new Map<string, Promise<Buffer>>();
+let previousRecording: Promise<unknown> = Promise.resolve();
 
 export function getSpeech(text: string): Promise<Buffer> {
   const recording = recordings.get(text) ?? loadSpeech(text);
@@ -25,10 +26,17 @@ async function loadSpeech(text: string): Promise<Buffer> {
   const recording = await readFile(file).catch(() => null);
   if (recording) return recording;
 
-  const speech = await recordWholeSpeech(text);
+  const speech = await recordInTurn(text);
   await mkdir(RECORDINGS_DIRECTORY, { recursive: true });
   await writeFile(file, speech);
   return speech;
+}
+
+// Gemini can refuse a connection when many open at once.
+function recordInTurn(text: string): Promise<Buffer> {
+  const recording = previousRecording.then(() => recordWholeSpeech(text));
+  previousRecording = recording.catch(() => undefined);
+  return recording;
 }
 
 // A recording can be cut off, and then the eval would blame the agent for words it never heard.
