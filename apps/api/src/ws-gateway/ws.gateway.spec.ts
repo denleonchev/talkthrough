@@ -411,6 +411,22 @@ describe('audio', () => {
     expect(onOtherInterrupted).not.toHaveBeenCalled();
   });
 
+  it('tells only the page of the session about its voice connection', async () => {
+    const first = await connectAndLogIn();
+    const second = await connectAndLogIn();
+    const statuses: string[] = [];
+    const onOtherStatus = vi.fn();
+    first.socket.on(SocketEvent.VoiceConnectionUpdated, (status) => statuses.push(status));
+    second.socket.on(SocketEvent.VoiceConnectionUpdated, onOtherStatus);
+    first.socket.emit(SocketEvent.UserAudioRecorded, userChunk);
+    await vi.waitFor(() => expect(statuses).toEqual(['connected']));
+
+    connectGemini.mock.calls[0]![1].onClosed('1011');
+
+    await vi.waitFor(() => expect(statuses).toEqual(['connected', 'reconnecting']));
+    expect(onOtherStatus).not.toHaveBeenCalled();
+  });
+
   it('closes the voice connection when the session ends', async () => {
     const { socket, sessionId } = await connectAndLogIn();
     socket.emit(SocketEvent.UserAudioRecorded, userChunk);

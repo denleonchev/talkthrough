@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import type { AudioChunk, ChatMessage } from '@talkthrough/shared';
+import { type AudioChunk, type ChatMessage, VoiceConnectionStatus } from '@talkthrough/shared';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
@@ -15,6 +15,7 @@ import { SessionEndedEvent } from '../scenario/session-ended.event';
 import { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
 import { AgentInterruptedEvent } from './agent-interrupted.event';
+import { VoiceConnectionUpdatedEvent } from './voice-connection-updated.event';
 import { type VoiceConnection, VoiceConnectionRepository } from './voice-connection.repository';
 import { VOICE_INSTRUCTIONS } from './voice.instructions';
 
@@ -24,6 +25,8 @@ const AGENT_SAMPLE_RATE = 24_000;
 const RECONNECT_DELAY_MS = 5_000;
 const LANGUAGE_CODE = 'en';
 const GREETING_REQUEST = 'The user has just joined. Greet them in one sentence.';
+const NEW_CONVERSATION_REQUEST =
+  'The connection was lost, and you cannot remember the earlier conversation. Tell the user this in one sentence and ask how to continue.';
 const SAVE_MESSAGES: Record<SaveOutcome, string> = {
   [SaveOutcome.Saved]:
     '[CRM] The contact is saved. Its page is open and shows the values from the form. Tell the user.',
@@ -67,7 +70,7 @@ export class VoiceService {
     this.voiceConnectionRepository.get(sessionId)?.gemini?.sendText(SAVE_MESSAGES[outcome]);
   }
 
-  private async connect(sessionId: string) {
+  private async connect(sessionId: string, firstRequest = GREETING_REQUEST) {
     const connection: VoiceConnection = { gemini: null };
     this.voiceConnectionRepository.add(sessionId, connection);
     const resumptionHandle = this.voiceConnectionRepository.getResumptionHandle(sessionId);
@@ -87,15 +90,17 @@ export class VoiceService {
       }
       connection.gemini = gemini;
       this.logger.log({ sessionId, isResumed: !!resumptionHandle }, 'Voice connection opened');
-      if (!resumptionHandle) gemini.sendText(GREETING_REQUEST);
+      this.reportConnection(sessionId, connection, VoiceConnectionStatus.Connected);
+      if (!resumptionHandle) gemini.sendText(firstRequest);
     } catch (error) {
       if (error instanceof ResumptionRefusedError && this.isCurrent(sessionId, connection)) {
         this.logger.warn({ sessionId }, 'Gemini could not resume the conversation, starting a new one');
         this.voiceConnectionRepository.removeResumptionHandle(sessionId);
-        await this.connect(sessionId);
+        await this.connect(sessionId, NEW_CONVERSATION_REQUEST);
         return;
       }
       this.logger.error({ sessionId, err: error }, 'Voice connection failed');
+      this.reportConnection(sessionId, connection, VoiceConnectionStatus.Unavailable);
       this.allowReconnectLater(sessionId, connection);
     }
   }
@@ -156,9 +161,18 @@ export class VoiceService {
       },
       onClosed: (reason) => {
         this.logger.warn({ sessionId, reason }, 'Gemini closed the voice connection');
+        this.reportConnection(sessionId, connection, VoiceConnectionStatus.Reconnecting);
         this.allowReconnectLater(sessionId, connection);
       },
     };
+  }
+
+  private reportConnection(sessionId: string, connection: VoiceConnection, status: VoiceConnectionStatus) {
+    if (!this.isCurrent(sessionId, connection)) return;
+    this.eventEmitter.emit(
+      VoiceConnectionUpdatedEvent.eventName,
+      new VoiceConnectionUpdatedEvent(sessionId, status),
+    );
   }
 
   // Audio arrives about 20 times a second, so reconnecting at once would flood Gemini with attempts.

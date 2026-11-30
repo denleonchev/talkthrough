@@ -1,4 +1,4 @@
-import { type AudioChunk, type Chat, SocketEvent } from '@talkthrough/shared';
+import { type AudioChunk, type Chat, SocketEvent, type VoiceConnectionStatus } from '@talkthrough/shared';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { getSocket } from '../session/socket';
 
@@ -16,6 +16,7 @@ const sendAudio = (chunk: AudioChunk) => {
 
 export function useVoiceSocket({ onAgentAudio, onAgentInterrupted, onDisconnect }: VoiceSocketOptions) {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<VoiceConnectionStatus | null>(null);
   const playAgentAudio = useEffectEvent(onAgentAudio);
   const stopAgentAudio = useEffectEvent(onAgentInterrupted);
   const stopVoice = useEffectEvent(onDisconnect);
@@ -27,20 +28,23 @@ export function useVoiceSocket({ onAgentAudio, onAgentInterrupted, onDisconnect 
     const handleInterrupted = () => stopAgentAudio();
     const handleDisconnect = () => {
       setIsLoggedIn(false);
+      setConnectionStatus(null);
       stopVoice();
     };
 
     socket.on(SocketEvent.ChatUpdated, handleChat);
     socket.on(SocketEvent.AgentAudioGenerated, handleAudio);
     socket.on(SocketEvent.AgentInterrupted, handleInterrupted);
+    socket.on(SocketEvent.VoiceConnectionUpdated, setConnectionStatus);
     socket.on('disconnect', handleDisconnect);
     return () => {
       socket.off(SocketEvent.ChatUpdated, handleChat);
       socket.off(SocketEvent.AgentAudioGenerated, handleAudio);
       socket.off(SocketEvent.AgentInterrupted, handleInterrupted);
+      socket.off(SocketEvent.VoiceConnectionUpdated, setConnectionStatus);
       socket.off('disconnect', handleDisconnect);
     };
   }, []);
 
-  return { isLoggedIn, sendAudio };
+  return { isLoggedIn, connectionStatus, sendAudio };
 }

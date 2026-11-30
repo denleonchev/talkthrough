@@ -10,7 +10,16 @@ export const SocketEvent = {
   UserAudioRecorded: 'user-audio-recorded',
   AgentAudioGenerated: 'agent-audio-generated',
   AgentInterrupted: 'agent-interrupted',
+  VoiceConnectionUpdated: 'voice-connection-updated',
 } as const;
+
+export const VoiceConnectionStatus = {
+  Connected: 'connected',
+  Reconnecting: 'reconnecting',
+  Unavailable: 'unavailable',
+} as const;
+
+export type VoiceConnectionStatus = (typeof VoiceConnectionStatus)[keyof typeof VoiceConnectionStatus];
 
 export const FailureCode = {
   Busy: 'busy',
@@ -47,6 +56,7 @@ export interface ServerToClientEvents {
   [SocketEvent.ChatUpdated]: (chat: Chat | null) => void;
   [SocketEvent.AgentAudioGenerated]: (chunk: AudioChunk) => void;
   [SocketEvent.AgentInterrupted]: () => void;
+  [SocketEvent.VoiceConnectionUpdated]: (status: VoiceConnectionStatus) => void;
 }
 
 export interface ClientToServerEvents {
