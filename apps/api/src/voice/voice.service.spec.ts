@@ -14,7 +14,7 @@ import { VoiceService } from './voice.service';
 describe('VoiceService', () => {
   const chunk = { pcm: Buffer.from([1, 2]), sampleRate: 48_000 };
   const gemini = { sendAudio: vi.fn(), sendText: vi.fn(), sendToolResult: vi.fn(), close: vi.fn() };
-  const tools = [{ name: 'open_form', description: 'Opens the form' }];
+  const definitions = [{ name: 'open_form', description: 'Opens the form' }];
   const runTool = vi.fn<AgentToolsService['runTool']>();
   const connect = vi.fn<GeminiLiveClient['connect']>();
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
@@ -40,7 +40,7 @@ describe('VoiceService', () => {
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
     voice = new VoiceService(
       { getChat } as unknown as AgentService,
-      { tools, runTool } as unknown as AgentToolsService,
+      { definitions, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
       { connect } as unknown as GeminiLiveClient,
       new VoiceConnectionRepository(),
@@ -62,7 +62,7 @@ describe('VoiceService', () => {
 
     expect(gemini.sendAudio.mock.calls).toEqual([[chunk]]);
     expect(connect).toHaveBeenCalledTimes(1);
-    expect(connect.mock.calls[0]![0].tools).toBe(tools);
+    expect(connect.mock.calls[0]![0].tools).toBe(definitions);
   });
 
   it('opens a separate connection for each session', async () => {
@@ -128,8 +128,8 @@ describe('VoiceService', () => {
   });
 
   describe('tools', () => {
-    const first = { id: '1', name: 'open_form' };
-    const second = { id: '2', name: 'open_form' };
+    const first = { id: '1', name: 'open_form', args: { a: 1 } };
+    const second = { id: '2', name: 'open_form', args: {} };
     let finishFirst: (result: GeminiLiveToolResult) => void;
 
     beforeEach(() => {
@@ -141,7 +141,7 @@ describe('VoiceService', () => {
 
       handlers.onToolCalled(first);
       handlers.onToolCalled(second);
-      await vi.waitFor(() => expect(runTool.mock.calls).toEqual([['a', 'open_form']]));
+      await vi.waitFor(() => expect(runTool.mock.calls).toEqual([['a', 'open_form', { a: 1 }]]));
       expect(recordActivity).toHaveBeenCalledTimes(1);
       finishFirst({ status: 'opened' });
 

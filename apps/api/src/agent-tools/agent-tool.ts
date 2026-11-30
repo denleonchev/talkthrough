@@ -1,0 +1,23 @@
+import type { GeminiLiveTool, GeminiLiveToolResult } from '../gemini-live/gemini-live.client';
+
+export const ToolName = {
+  OpenContactForm: 'open_contact_form',
+  FillFields: 'fill_fields',
+} as const;
+
+export type ToolName = (typeof ToolName)[keyof typeof ToolName];
+
+export const ToolStatus = {
+  Opened: 'opened',
+  AlreadyOpen: 'already_open',
+  Done: 'done',
+  FormClosed: 'form_closed',
+  InvalidArguments: 'invalid_arguments',
+  Failed: 'failed',
+  UnknownTool: 'unknown_tool',
+} as const;
+
+export interface AgentTool {
+  readonly definition: GeminiLiveTool & { name: ToolName };
+  run(sessionId: string, args: Record<string, unknown>): Promise<GeminiLiveToolResult>;
+}

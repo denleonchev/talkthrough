@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Page } from 'playwright';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { CrmModule } from './crm.module';
 import { CrmService } from './crm.service';
@@ -102,8 +103,9 @@ const contactPage = `<body>
       '<input type="text" data-name="lastName" placeholder="Last Name">') +
     cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
     cell('emailAddress', label('Email') + '<input type="email">') +
+    cell('birthday', label('Birthday') + '<input type="text">') +
     cell('hiddenField', label('Hidden') + '<input type="text" style="display: none">') +
-    cell('description', label('Description') + '<textarea></textarea>');
+    cell('description', label('Description') + '<textarea onblur="this.value = this.value.slice(0, 12)"></textarea>');
   onhashchange = () => setTimeout(() => {
     const isForm = location.hash === '#Contact/create';
     if (isForm) formsOpened++;
@@ -119,10 +121,10 @@ it('opens the contact form and reads its visible fields, but not the ones that l
   expect(await moduleRef.get(CrmService).openContactForm('a')).toEqual({
     wasOpen: false,
     fields: [
-      { label: 'First Name', isRequired: false },
-      { label: 'Last Name', isRequired: true },
-      { label: 'Email', isRequired: false },
-      { label: 'Description', isRequired: false },
+      { id: 'name.firstName', label: 'First Name', isRequired: false },
+      { id: 'name.lastName', label: 'Last Name', isRequired: true },
+      { id: 'emailAddress', label: 'Email', isRequired: false },
+      { id: 'description', label: 'Description', isRequired: false },
     ],
   });
 });
@@ -145,4 +147,63 @@ it('fails to open the contact form when the session is closed', async () => {
   await manager.close('a');
 
   await expect(moduleRef.get(CrmService).openContactForm('a')).rejects.toThrow('Session a has no page');
+});
+
+describe('filling in the contact form', () => {
+  let page: Page;
+  let crmService: CrmService;
+
+  beforeEach(async () => {
+    respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
+    page = (await manager.getPage('a'))!;
+    await page.goto(process.env.ESPO_URL!);
+    crmService = moduleRef.get(CrmService);
+  });
+
+  const getValues = () =>
+    page.locator('.cell').evaluateAll((cells) =>
+      Object.fromEntries(
+        cells.map((cell) => [
+          (cell as HTMLElement).dataset.name,
+          [...cell.querySelectorAll<HTMLInputElement>('input, textarea')].map(({ value }) => value),
+        ]),
+      ),
+    );
+
+  it('fills fields by their ids and returns the values on the screen', async () => {
+    await crmService.openContactForm('a');
+
+    expect(await crmService.fillField('a', 'name.firstName', 'Ivan')).toBe('Ivan');
+    expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
+    expect(await crmService.fillField('a', 'emailAddress', 'ivan@ukr.net')).toBe('ivan@ukr.net');
+    expect(await crmService.fillField('a', 'name.firstName', 'Peter')).toBe('Peter');
+    expect(await crmService.fillField('a', 'description', 'Longer than allowed')).toBe('Longer than ');
+    expect(await getValues()).toEqual({
+      name: ['', 'Peter', 'Petrenko'],
+      accounts: [''],
+      emailAddress: ['ivan@ukr.net'],
+      birthday: [''],
+      hiddenField: [''],
+      description: ['Longer than '],
+    });
+  });
+
+  it('fills the right field when the form has changed since it was read', async () => {
+    const { fields } = await crmService.openContactForm('a');
+    await page.evaluate(() => {
+      const name = document.querySelector('.cell[data-name="name"]')!;
+      name.parentElement!.append(name);
+    });
+
+    await crmService.fillField('a', fields.find(({ label }) => label === 'Email')!.id, 'ivan@ukr.net');
+
+    expect(await getValues()).toMatchObject({ name: ['', '', ''], emailAddress: ['ivan@ukr.net'] });
+  });
+
+  it('reads nothing when the form is closed', async () => {
+    expect(await crmService.readContactForm('a')).toBeNull();
+
+    const { fields } = await crmService.openContactForm('a');
+    expect(await crmService.readContactForm('a')).toEqual(fields);
+  });
 });

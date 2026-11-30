@@ -127,17 +127,17 @@ describe('GeminiLiveClient', () => {
   it('passes on tool calls and cancellations, and sends back the result', async () => {
     const connection = await connect();
 
-    send({ toolCall: { functionCalls: [{ id: '1', name: 'open_form', args: {} }, { id: '2', name: 'other' }] } });
+    send({ toolCall: { functionCalls: [{ id: '1', name: 'open_form', args: { a: 1 } }, { id: '2', name: 'other' }] } });
     send({ toolCallCancellation: { ids: ['2'] } });
 
     await vi.waitFor(() =>
       expect(calls).toEqual([
-        ['toolCalled', { id: '1', name: 'open_form' }],
-        ['toolCalled', { id: '2', name: 'other' }],
+        ['toolCalled', { id: '1', name: 'open_form', args: { a: 1 } }],
+        ['toolCalled', { id: '2', name: 'other', args: {} }],
         ['toolCallsCancelled', ['2']],
       ]),
     );
-    connection.sendToolResult({ id: '1', name: 'open_form' }, { status: 'opened' });
+    connection.sendToolResult({ id: '1', name: 'open_form', args: {} }, { status: 'opened' });
     await vi.waitFor(() =>
       expect(received.slice(1)).toEqual([
         { toolResponse: { functionResponses: [{ id: '1', name: 'open_form', response: { status: 'opened' } }] } },
