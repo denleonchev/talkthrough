@@ -5,6 +5,7 @@ export const ToolName = {
   ReadForm: 'read_form',
   FillFields: 'fill_fields',
   ReadBack: 'read_back',
+  Save: 'save',
 } as const;
 
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
@@ -17,6 +18,7 @@ export const ToolStatus = {
   FormClosed: 'form_closed',
   MissingRequired: 'missing_required',
   NeedsConfirmation: 'needs_confirmation',
+  NotAvailable: 'not_available',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
   UnknownTool: 'unknown_tool',

@@ -5,6 +5,7 @@ import { FillFieldsTool } from './fill-fields.tool';
 import { OpenContactFormTool } from './open-contact-form.tool';
 import { ReadBackTool } from './read-back.tool';
 import { ReadFormTool } from './read-form.tool';
+import { SaveTool } from './save.tool';
 
 @Injectable()
 export class AgentToolsService {
@@ -16,8 +17,9 @@ export class AgentToolsService {
     readFormTool: ReadFormTool,
     fillFieldsTool: FillFieldsTool,
     readBackTool: ReadBackTool,
+    saveTool: SaveTool,
   ) {
-    this.tools = [openContactFormTool, readFormTool, fillFieldsTool, readBackTool];
+    this.tools = [openContactFormTool, readFormTool, fillFieldsTool, readBackTool, saveTool];
     this.definitions = this.tools.map(({ definition }) => definition);
   }
 

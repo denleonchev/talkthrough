@@ -13,6 +13,7 @@ const OPEN_FORM = 'Please create a new contact.';
 const READ_FORM = 'What is in the form now?';
 const SAVE = 'Please save the contact.';
 const CORRECTION = 'No, the first name is Peter.';
+const CONFIRMATION = 'Yes, everything is right.';
 const ALL_DETAILS =
   'The name is John Carter, email john at example dot com, phone two three zero eight one five.';
 
@@ -36,8 +37,8 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'fills in all the details, reads the form, reads it back before saving and again after a correction',
-    phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION],
+    name: 'fills in all the details, reads the form, reads it back again after a correction and saves only after a yes',
+    phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION, CONFIRMATION],
     check: ({ toolCalls, form }) => {
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
@@ -46,6 +47,7 @@ export const SCENARIOS: Scenario[] = [
       expect(getToolNames(toolCalls, READ_FORM)).toEqual([ToolName.ReadForm]);
       expect(getToolNames(toolCalls, SAVE)).toEqual([ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CORRECTION)).toEqual([ToolName.FillFields, ToolName.ReadBack]);
+      expect(getToolNames(toolCalls, CONFIRMATION)).toEqual([ToolName.Save]);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
       expect(form.Email).toMatch(EMAIL);
       expect(form.Phone?.replace(/\D/g, '')).toBe('230815');
