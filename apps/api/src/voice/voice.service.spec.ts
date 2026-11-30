@@ -26,6 +26,7 @@ describe('VoiceService', () => {
   const runTool = vi.fn<AgentToolsService['runTool']>();
   const connect = vi.fn<GeminiLiveClient['connect']>();
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
+  const hasUserMessage = vi.fn<AgentService['hasUserMessage']>();
   const addMessage = vi.fn<AgentService['addMessage']>();
   const appendToLastMessage = vi.fn<AgentService['appendToLastMessage']>();
   const addEntry = vi.fn<SessionLogService['addEntry']>();
@@ -49,6 +50,7 @@ describe('VoiceService', () => {
     for (const mock of [...Object.values(gemini), ...mocks]) mock.mockReset();
     connect.mockReset().mockResolvedValue(gemini);
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
+    hasUserMessage.mockReset().mockReturnValue(true);
     const eventEmitter = new EventEmitter2();
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
     const statuses: string[] = [];
@@ -57,7 +59,7 @@ describe('VoiceService', () => {
       statuses.push(`${sessionId} ${status}`),
     );
     voice = new VoiceService(
-      { getChat, addMessage, appendToLastMessage } as unknown as AgentService,
+      { getChat, hasUserMessage, addMessage, appendToLastMessage } as unknown as AgentService,
       { definitions, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
       { addEntry } as unknown as SessionLogService,
@@ -220,6 +222,48 @@ describe('VoiceService', () => {
 
       expect(addMessage).not.toHaveBeenCalled();
       expect(onAgentAudio).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('tool calls before the user speaks', () => {
+    const callEarly = async () => {
+      hasUserMessage.mockReturnValue(false);
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Welcome!');
+      const call = { id: '1', name: 'open_form', args: {} };
+      handlers.onToolCalled(call);
+      // The user may speak while the call waits in the queue.
+      hasUserMessage.mockReturnValue(true);
+      await vi.waitFor(() =>
+        expect(gemini.sendToolResult.mock.calls).toEqual([
+          [call, { status: 'not_requested', nextStep: expect.stringContaining('Nothing was done') }],
+        ]),
+      );
+      handlers.onAgentTranscript('The form is open.');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      return handlers;
+    };
+
+    it('refuses the call, keeps the greeting and drops what the agent says next', async () => {
+      const handlers = await callEarly();
+      handlers.onReplyGenerated();
+      handlers.onTurnCompleted();
+
+      expect(runTool).not.toHaveBeenCalled();
+      expect(addMessage.mock.calls).toEqual([['a', { author: 'agent', text: 'Welcome!' }]]);
+      expect(onAgentAudio).not.toHaveBeenCalled();
+    });
+
+    it.each(['the turn ends', 'the user speaks'])('shows replies again after %s', async (reason) => {
+      const handlers = await callEarly();
+      if (reason === 'the turn ends') handlers.onTurnCompleted();
+      else handlers.onUserTranscript('Create a contact.');
+
+      handlers.onAgentTranscript('Sure.');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      handlers.onReplyGenerated();
+      expect(addMessage).toHaveBeenLastCalledWith('a', { author: 'agent', text: 'Sure.' });
+      expect(onAgentAudio).toHaveBeenCalledTimes(1);
     });
   });
 
