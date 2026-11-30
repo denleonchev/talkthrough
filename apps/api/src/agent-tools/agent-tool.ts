@@ -4,6 +4,7 @@ export const ToolName = {
   OpenContactForm: 'open_contact_form',
   ReadForm: 'read_form',
   FillFields: 'fill_fields',
+  ReadBack: 'read_back',
 } as const;
 
 export type ToolName = (typeof ToolName)[keyof typeof ToolName];
@@ -14,6 +15,8 @@ export const ToolStatus = {
   Read: 'read',
   Done: 'done',
   FormClosed: 'form_closed',
+  MissingRequired: 'missing_required',
+  NeedsConfirmation: 'needs_confirmation',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
   UnknownTool: 'unknown_tool',

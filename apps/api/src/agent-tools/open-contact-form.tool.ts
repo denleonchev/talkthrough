@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { CrmService } from '../crm/crm.service';
 import { type AgentTool, ToolName, ToolStatus } from './agent-tool';
 
+const NEXT_STEP = `If the user has already given any details, call ${ToolName.FillFields} with them now, before you reply.`;
+
 @Injectable()
 export class OpenContactFormTool implements AgentTool {
   readonly definition = {
@@ -17,6 +19,7 @@ export class OpenContactFormTool implements AgentTool {
     return {
       status: wasOpen ? ToolStatus.AlreadyOpen : ToolStatus.Opened,
       fields: fields.map(({ label, isRequired }) => ({ label, isRequired })),
+      nextStep: NEXT_STEP,
     };
   }
 }

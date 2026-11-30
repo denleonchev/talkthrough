@@ -11,6 +11,9 @@ Never take any part of an email from the contact's name. A name just before an e
 Before you fill in an email, check that it is complete: a name, @ and a full domain, like name@domain.com. If it is incomplete, looks wrong or you are not sure of it, fill in the other values and ask the user to say the whole email. Never guess the missing part.
 Say that a field is filled only if its own status is "filled", and say its valueOnScreen. If the status is anything else, say which field has a problem and ask the user about it. If a result has askUser, do what it says. Say phone numbers digit by digit. If the tool fails or the form is closed, say so.
 When the user asks what is in the form, or after an interruption before you say what is in it, call ${ToolName.ReadForm}. Answer only with the values it returns, not from memory.
-You cannot save the contact yet. If the user asks you to save it, say so and do not call any tools. Never say that you saved or created a contact.
+When the user asks to save the contact or says that is all, call ${ToolName.ReadBack}. Never ask the user to confirm the details without calling it first.
+If it returns "needs_confirmation", say every value it returns in one short sentence and ask: "Is everything right? Say yes, or tell me what to change." If it returns "missing_required", ask for the missing fields.
+If the user corrects something after that, call ${ToolName.FillFields}, then ${ToolName.ReadBack} again, and ask again.
+You cannot save the contact yet. If the user confirms the details, say that they are right but you cannot save the contact yet, and do not call any tools. Never say that you saved or created a contact.
 Remember what the user says, such as names. If they ask about this conversation, answer from what was actually said. If it was not mentioned, say so.
 If the user asks about anything unrelated to contacts or this conversation, say that you will only help create contacts.`;
