@@ -21,7 +21,10 @@ const CHUNK_MS = 40;
 const REPLY_TIMEOUT_MS = 20_000;
 const SILENCE_AFTER_REPLY_MS = 2_000;
 const SAVE_MS = 1_000;
+const SALUTATION = 'Salutation';
+const SALUTATION_OPTIONS = ['Mr.', 'Ms.', 'Mrs.', 'Dr.'];
 const LABELS: Record<string, string> = {
+  'name.salutationName': SALUTATION,
   'name.firstName': 'First Name',
   'name.lastName': 'Last Name',
   emailAddress: 'Email',
@@ -62,8 +65,10 @@ class FakeCrm {
   }
 
   async fillField(_: string, fieldId: string, value: string) {
-    this.form[LABELS[fieldId]!] = value;
-    return value;
+    const label = LABELS[fieldId]!;
+    const canFill = label !== SALUTATION || ['', ...SALUTATION_OPTIONS].includes(value);
+    if (canFill) this.form[label] = value;
+    return this.form[label]!;
   }
 
   async saveContact() {
@@ -79,6 +84,7 @@ class FakeCrm {
       label,
       value: this.form[label]!,
       isRequired: label === 'Last Name',
+      ...(label === SALUTATION && { options: SALUTATION_OPTIONS }),
     }));
   }
 }

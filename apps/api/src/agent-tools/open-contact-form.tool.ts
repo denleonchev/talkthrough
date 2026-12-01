@@ -44,7 +44,7 @@ export class OpenContactFormTool implements AgentTool {
   }
 
   private createResult(status: string, fields: FormField[], nextStep: string) {
-    return { status, fields: fields.map(({ label, isRequired }) => ({ label, isRequired })), nextStep };
+    return { status, fields: fields.map(({ label, isRequired, options }) => ({ label, isRequired, options })), nextStep };
   }
 
   private describeForm(fields: FormField[]): string {

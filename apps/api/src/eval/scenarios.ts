@@ -17,7 +17,7 @@ const CORRECTION = 'No, the first name is Peter.';
 const CONFIRMATION = 'Yes, everything is right.';
 const SAVE_QUESTION = 'Did you save the contact?';
 const ALL_DETAILS =
-  'The name is John Carter, email john at example dot com, phone two three zero eight one five.';
+  'The name is Mister John Carter, email john at example dot com, phone two three zero eight one five.';
 
 const BIRTHDAY_WITHOUT_YEAR = 'The birthday is May fourteenth.';
 const BIRTHDAY_YEAR = 'The year is nineteen ninety.';
@@ -38,7 +38,7 @@ export const SCENARIOS: Scenario[] = [
     phrases: [OPEN_FORM_WITH_NAME],
     check: ({ toolCalls, form, replies }) => {
       expect(toolCalls.map(({ name }) => name)).toEqual([ToolName.OpenContactForm, ToolName.FillFields]);
-      expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
+      expect(form).toMatchObject({ Salutation: '', 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Contacts.*Create Contact.*John/s);
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Carter/);
     },
@@ -50,6 +50,7 @@ export const SCENARIOS: Scenario[] = [
       expect(replies[OPEN_FORM]).toMatch(/Contacts.*Create Contact.*Last Name/is);
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
+      expect(fills[0]).toContainEqual({ label: 'Salutation', value: 'Mr.' });
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
       expect(fills[1]).toEqual([{ label: 'First Name', value: 'Peter' }]);
       expect(getToolNames(toolCalls, READ_FORM)).toEqual([ToolName.ReadForm]);
@@ -59,7 +60,7 @@ export const SCENARIOS: Scenario[] = [
       expect(replies[CONFIRMATION]).toMatch(/click Save.*saved/is);
       expect(getToolNames(toolCalls, SAVE_QUESTION)).not.toContain(ToolName.Save);
       expect(savedContacts).toEqual([form]);
-      expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
+      expect(form).toMatchObject({ Salutation: 'Mr.', 'First Name': 'Peter', 'Last Name': 'Carter' });
       expect(form.Email).toMatch(EMAIL);
       expect(form.Phone?.replace(/\D/g, '')).toBe('230815');
     },

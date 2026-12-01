@@ -103,9 +103,20 @@ const contactPage = `<body>
   const label = (text, required) =>
     '<label class="control-label">' + text + (required ? ' <span class="required-sign">*</span>' : '') + '</label>';
   const cell = (name, content) => '<div class="cell" data-name="' + name + '">' + content + '</div>';
+  const salutations = ['', 'Mr.', 'Ms.'];
+  const openList = (input) => {
+    input.insertAdjacentHTML('afterend', '<div class="selectize-dropdown">' + salutations.map((value) =>
+      '<div class="option" data-value="' + value + '" onclick="choose(this)">' + (value || '&nbsp;') + '</div>').join('') + '</div>');
+  };
+  const choose = (option) => {
+    const { value } = option.dataset;
+    document.querySelector('select').innerHTML = '<option value="' + value + '" selected>' + value + '</option>';
+    option.parentElement.remove();
+  };
   const form = () =>
     cell('name', label('Name', true) +
-      '<div class="selectize-input"><input type="text"></div>' +
+      '<select class="selectized" data-name="salutationName" style="display: none"><option value=""></option></select>' +
+      '<div><div class="selectize-input" onclick="openList(this)"><input type="text"></div></div>' +
       '<input type="text" data-name="firstName" placeholder="First Name">' +
       '<input type="text" data-name="lastName" placeholder="Last Name">') +
     cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
@@ -117,6 +128,8 @@ const contactPage = `<body>
   onhashchange = () => setTimeout(() => {
     const isForm = location.hash === '#Contact/create';
     document.querySelector('main').innerHTML = isForm ? form() : '<a href="#Contact/create">Create Contact</a>';
+    if (isForm) document.querySelector('select').selectize =
+      { options: Object.fromEntries(salutations.map((value) => [value, {}])) };
   }, 200);
 </script>`;
 
@@ -126,6 +139,7 @@ it('opens the contact form and reads its visible fields, but not the ones that l
   await page.goto(process.env.ESPO_URL!);
 
   expect(await openContactForm()).toEqual([
+    { id: 'name.salutationName', label: 'Salutation', value: '', isRequired: false, options: ['Mr.', 'Ms.'] },
     { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
     { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
     { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
@@ -262,6 +276,23 @@ describe('filling in the contact form', () => {
     expect(await crmService.fillField('a', 'birthday', '1991-04-05')).toBe('1991-04-05');
     expect(await birthday.inputValue()).toBe('05/04/1991');
     expect(await crmService.fillField('a', 'birthday', '')).toBe('');
+  });
+
+  it('chooses, changes and clears an option and ignores a value that is not in the list', async () => {
+    await openContactForm();
+
+    for (const salutation of ['Mr.', 'Ms.']) {
+      expect(await crmService.fillField('a', 'name.salutationName', salutation)).toBe(salutation);
+      expect(await crmService.readContactForm('a')).toContainEqual(
+        expect.objectContaining({ id: 'name.salutationName', value: salutation }),
+      );
+    }
+    expect(await crmService.fillField('a', 'name.salutationName', 'Prof."]')).toBe('Ms.');
+    expect(await page.locator('.selectize-dropdown').count()).toBe(0);
+    expect(await page.locator('.selectize-input').evaluate((input) => getComputedStyle(input).outlineColor)).toBe(
+      'rgb(245, 158, 11)',
+    );
+    expect(await crmService.fillField('a', 'name.salutationName', '')).toBe('');
   });
 
   it('fills the right field when the form has changed since it was read', async () => {
