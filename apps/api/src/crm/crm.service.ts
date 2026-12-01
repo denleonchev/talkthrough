@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { showFrame } from './action-frame';
+import { getFieldStrategy } from './field-strategies';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
 const STEP_TIMEOUT_MS = 20_000;
@@ -20,7 +21,7 @@ const CREATE_CONTACT_PATH = '/api/v1/Contact';
 const ERROR_NOTIFICATION = '#notification.alert-danger';
 const CANCEL_DUPLICATE = '[id^="duplicate-modal-container"] button[data-name="cancel"]';
 const HTTP_CONFLICT = 409;
-const FORM_CELL = '.cell[data-name]:not([data-name="birthday"])'; // The birthday field clears typed text.
+const FORM_CELL = '.cell[data-name]';
 // "Select" fields link to other records.
 const CONTROL =
   ':is(input[type="text"], input[type="email"], textarea):not(.selectize-input input, [placeholder="Select"]):visible';
@@ -72,18 +73,20 @@ export class CrmService {
     });
   }
 
-  async openContactForm(sessionId: string): Promise<{ wasOpen: boolean; fields: FormField[] }> {
+  async openContacts(sessionId: string) {
+    await this.run(sessionId, 'Opening the contacts page', async (page, timeLeft) => {
+      await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
+      await this.getCreateLink(page).waitFor(timeLeft());
+      await page.waitForTimeout(PAUSE_ON_CONTACTS_MS);
+    });
+  }
+
+  /** The contacts page must be open. */
+  async openContactForm(sessionId: string): Promise<FormField[]> {
     return this.run(sessionId, 'Opening the contact form', async (page, timeLeft) => {
-      const wasOpen = await this.isContactFormOpen(page);
-      if (!wasOpen) {
-        await this.showAndClick(page.locator('li[data-name="Contact"] a'), timeLeft);
-        const createLink = page.getByRole('link', { name: 'Create Contact' });
-        await createLink.waitFor(timeLeft());
-        await page.waitForTimeout(PAUSE_ON_CONTACTS_MS);
-        await this.showAndClick(createLink, timeLeft, FRAME_BEFORE_CREATE_CLICK_MS);
-        await this.getLastName(page).waitFor(timeLeft());
-      }
-      return { wasOpen, fields: await this.readFields(page) };
+      await this.showAndClick(this.getCreateLink(page), timeLeft, FRAME_BEFORE_CREATE_CLICK_MS);
+      await this.getLastName(page).waitFor(timeLeft());
+      return this.readFields(page);
     });
   }
 
@@ -96,11 +99,11 @@ export class CrmService {
   async fillField(sessionId: string, fieldId: string, value: string): Promise<string> {
     return this.run(sessionId, 'Filling a field', async (page, timeLeft) => {
       const control = this.getControl(page, fieldId);
+      const strategy = getFieldStrategy(fieldId);
       await control.scrollIntoViewIfNeeded(timeLeft());
-      await control.fill(value, timeLeft());
-      await control.blur(timeLeft());
+      await strategy.enter(control, value, timeLeft);
       await this.tryToShowFrame(control, FRAME_AFTER_FILL_MS);
-      return control.inputValue(timeLeft());
+      return strategy.parseFormText(await control.inputValue(timeLeft()));
     });
   }
 
@@ -215,7 +218,10 @@ export class CrmService {
   ): Promise<PageAfterSave> {
     const expectedValues = fields
       .filter(({ value }) => value.trim())
-      .map(({ id, value }) => ({ cellName: id.split('.')[0]!, value }));
+      .map(({ id, value }) => ({
+        cellName: id.split('.')[0]!,
+        value: getFieldStrategy(id).formatForSavedPage(value),
+      }));
     const result = await page.waitForFunction(
       ({ expectedValues, savedContactHash, newError, PageAfterSave }) => {
         const getWords = (text: string) => text.split(/[\s,]+/).filter(Boolean);
@@ -247,6 +253,10 @@ export class CrmService {
     return cell.locator(controlName ? `[data-name="${controlName}"]` : CONTROL);
   }
 
+  private getCreateLink(page: Page): Locator {
+    return page.getByRole('link', { name: 'Create Contact' });
+  }
+
   private getLastName(page: Page): Locator {
     return page.getByRole('textbox', { name: 'Last Name' });
   }
@@ -255,8 +265,8 @@ export class CrmService {
     return new URL(page.url()).hash === CONTACT_FORM_HASH && (await this.getLastName(page).isVisible());
   }
 
-  private readFields(page: Page): Promise<FormField[]> {
-    return page.locator(`${FORM_CELL} ${CONTROL}`).evaluateAll((elements, requiredInGroup) => {
+  private async readFields(page: Page): Promise<FormField[]> {
+    const fields = await page.locator(`${FORM_CELL} ${CONTROL}`).evaluateAll((elements, requiredInGroup) => {
       const controls = elements as (HTMLInputElement | HTMLTextAreaElement)[];
       return controls.map((control) => {
         const cell = control.closest<HTMLElement>('.cell')!;
@@ -271,6 +281,7 @@ export class CrmService {
         };
       });
     }, REQUIRED_IN_GROUP);
+    return fields.map((field) => ({ ...field, value: getFieldStrategy(field.id).parseFormText(field.value) }));
   }
 
   private async run<Result>(

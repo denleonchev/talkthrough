@@ -42,6 +42,7 @@ describe('GeminiLiveClient', () => {
       onUserTranscript: record('userTranscript'),
       onAgentTranscript: record('agentTranscript'),
       onInterrupted: record('interrupted'),
+      onReplyGenerated: record('replyGenerated'),
       onTurnCompleted: record('turnCompleted'),
       onToolCalled: record('toolCalled'),
       onToolCallsCancelled: record('toolCallsCancelled'),
@@ -130,7 +131,7 @@ describe('GeminiLiveClient', () => {
     expect(received).toMatchObject([{ setup: { model: 'models/gemini-3.8-live' } }]);
   });
 
-  it('passes on transcripts, agent audio, interruptions and ends of turns, in order', async () => {
+  it('passes on transcripts, agent audio, interruptions and ends of replies and turns, in order', async () => {
     const pcm = Buffer.from([1, 2, 3, 4]);
     await connect();
 
@@ -143,7 +144,7 @@ describe('GeminiLiveClient', () => {
     });
 
     send({ serverContent: { interrupted: true } });
-    send({ serverContent: { outputTranscription: { text: 'Bye' }, turnComplete: true } });
+    send({ serverContent: { outputTranscription: { text: 'Bye' }, generationComplete: true, turnComplete: true } });
 
     await vi.waitFor(() =>
       expect(calls).toEqual([
@@ -152,6 +153,7 @@ describe('GeminiLiveClient', () => {
         ['agentAudio', pcm],
         ['interrupted'],
         ['agentTranscript', 'Bye'],
+        ['replyGenerated'],
         ['turnCompleted'],
       ]),
     );

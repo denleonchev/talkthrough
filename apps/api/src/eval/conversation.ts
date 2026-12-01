@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
+import type { ChatMessage } from '@talkthrough/shared';
 import { vi } from 'vitest';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { AgentService } from '../agent/agent.service';
@@ -26,6 +27,7 @@ const LABELS: Record<string, string> = {
   emailAddress: 'Email',
   phoneNumber: 'Phone',
   'address.addressCity': 'City',
+  birthday: 'Birthday',
   description: 'Description',
 };
 
@@ -48,10 +50,11 @@ class FakeCrm {
   readonly savedContacts: Record<string, string>[] = [];
   private isOpen = false;
 
+  async openContacts() {}
+
   async openContactForm() {
-    const wasOpen = this.isOpen;
     this.isOpen = true;
-    return { wasOpen, fields: this.getFields() };
+    return this.getFields();
   }
 
   async readContactForm() {
@@ -83,11 +86,19 @@ class FakeCrm {
 export async function runConversation(phrases: string[]): Promise<ConversationResult> {
   const speeches = await Promise.all(phrases.map(getSpeech));
   const crm = new FakeCrm();
+  let hasUserSpoken = false;
   const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), VoiceModule] })
     .overrideProvider(CrmService)
     .useValue(crm)
     .overrideProvider(AgentService)
-    .useValue({ getChat: () => SESSION_ID, addMessage: () => undefined, appendToLastMessage: () => undefined })
+    .useValue({
+      getChat: () => SESSION_ID,
+      hasUserMessage: () => hasUserSpoken,
+      addMessage: (_: string, { author }: ChatMessage) => {
+        if (author === 'user') hasUserSpoken = true;
+      },
+      appendToLastMessage: () => undefined,
+    })
     .overrideProvider(BrowserContextManager)
     .useValue({})
     .compile();
@@ -101,12 +112,16 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   let closeReason: string | null = null;
   let runningTools = 0;
   let replyEndsAt = 0;
+  let replyExpectedSince = 0;
   const toolsService = moduleRef.get(AgentToolsService);
   const runTool = toolsService.runTool.bind(toolsService);
-  vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args) => {
+  vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args, announce) => {
     toolCalls.push({ phrase: currentPhrase, name, args });
     runningTools++;
-    return runTool(sessionId, name, args).finally(() => runningTools--);
+    return runTool(sessionId, name, args, announce).finally(() => {
+      runningTools--;
+      replyExpectedSince = Date.now();
+    });
   });
   const geminiClient = moduleRef.get(GeminiLiveClient);
   const connect = geminiClient.connect.bind(geminiClient);
@@ -142,10 +157,11 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
 
   const waitForReply = async () => {
     while (speech.length) await delay(CHUNK_MS);
-    const askedAt = Date.now();
-    while (replyEndsAt < askedAt || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
+    replyExpectedSince = Date.now();
+    while (replyEndsAt < replyExpectedSince || runningTools || Date.now() < replyEndsAt + SILENCE_AFTER_REPLY_MS) {
       if (closeReason !== null) throw new Error(`Gemini closed the connection: ${closeReason}`);
-      if (replyEndsAt < askedAt && Date.now() > askedAt + REPLY_TIMEOUT_MS) throw new Error('The agent did not reply');
+      const isLate = !runningTools && Date.now() > replyExpectedSince + REPLY_TIMEOUT_MS;
+      if (replyEndsAt < replyExpectedSince && isLate) throw new Error('The agent did not reply');
       await delay(CHUNK_MS);
     }
   };

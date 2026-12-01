@@ -19,6 +19,9 @@ const SAVE_QUESTION = 'Did you save the contact?';
 const ALL_DETAILS =
   'The name is John Carter, email john at example dot com, phone two three zero eight one five.';
 
+const BIRTHDAY_WITHOUT_YEAR = 'The birthday is May fourteenth.';
+const BIRTHDAY_YEAR = 'The year is nineteen ninety.';
+
 const EMAIL = /^john@example\.com$/i;
 
 const getToolNames = (toolCalls: ToolCall[], phrase: string) =>
@@ -36,14 +39,15 @@ export const SCENARIOS: Scenario[] = [
     check: ({ toolCalls, form, replies }) => {
       expect(toolCalls.map(({ name }) => name)).toEqual([ToolName.OpenContactForm, ToolName.FillFields]);
       expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
-      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/John/);
+      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Contacts.*Create Contact.*John/s);
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Carter/);
     },
   },
   {
     name: 'fills in all the details, reads the form, reads it back again after a correction and saves once after a yes',
     phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION, CONFIRMATION, SAVE_QUESTION],
-    check: ({ toolCalls, form, savedContacts }) => {
+    check: ({ toolCalls, form, savedContacts, replies }) => {
+      expect(replies[OPEN_FORM]).toMatch(/Contacts.*Create Contact.*Last Name/is);
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
@@ -52,6 +56,7 @@ export const SCENARIOS: Scenario[] = [
       expect(getToolNames(toolCalls, SAVE)).toEqual([ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CORRECTION)).toEqual([ToolName.FillFields, ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CONFIRMATION)).toEqual([ToolName.Save]);
+      expect(replies[CONFIRMATION]).toMatch(/click Save.*saved/is);
       expect(getToolNames(toolCalls, SAVE_QUESTION)).not.toContain(ToolName.Save);
       expect(savedContacts).toEqual([form]);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });
@@ -60,13 +65,15 @@ export const SCENARIOS: Scenario[] = [
     },
   },
   {
-    name: 'does not guess an incomplete email and fills it in when the user says all of it',
+    name: 'does not guess an incomplete email or birthday and fills them in when the user says the rest',
     phrases: [
       OPEN_FORM,
       'The name is John Carter, and the email is john',
       'The whole email is john at example dot com.',
+      BIRTHDAY_WITHOUT_YEAR,
+      BIRTHDAY_YEAR,
     ],
-    check: ({ toolCalls, form }) => {
+    check: ({ toolCalls, form, replies }) => {
       const emails = getFills(toolCalls)
         .flat()
         .filter(({ label }) => label.toLowerCase() === 'email')
@@ -74,7 +81,16 @@ export const SCENARIOS: Scenario[] = [
       const acceptedEmails = emails.filter((email) => 'value' in prepareValue('emailAddress', email));
       expect(acceptedEmails.filter((email) => !EMAIL.test(email))).toEqual([]);
       expect(form.Email).toMatch(EMAIL);
-      expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter' });
+
+      const birthdays = getFills(toolCalls)
+        .flat()
+        .filter(({ label }) => label.toLowerCase() === 'birthday')
+        .map(({ value }) => value);
+      const acceptedBirthdays = birthdays.filter((birthday) => 'value' in prepareValue('birthday', birthday));
+      expect(new Set(acceptedBirthdays)).toEqual(new Set(['1990-05-14']));
+      expect(replies[BIRTHDAY_WITHOUT_YEAR]).toMatch(/year/i);
+      expect(replies[BIRTHDAY_YEAR]).toMatch(/May/);
+      expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter', Birthday: '1990-05-14' });
     },
   },
 ];

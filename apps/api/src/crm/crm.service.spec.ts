@@ -51,6 +51,11 @@ const crmPage = `<body></body><script>
   setTimeout(show, 300);
 </script>`;
 
+const openContactForm = async () => {
+  await moduleRef.get(CrmService).openContacts('a');
+  return moduleRef.get(CrmService).openContactForm('a');
+};
+
 it('opens the login page, then logs in to each session separately', async () => {
   let logins = 0;
   respond = (request, response) => {
@@ -95,7 +100,6 @@ const contactPage = `<body>
   <ul><li data-name="Contact"><a href="#Contact">Contacts</a></li></ul>
   <main></main>
 </body><script>
-  let formsOpened = 0;
   const label = (text, required) =>
     '<label class="control-label">' + text + (required ? ' <span class="required-sign">*</span>' : '') + '</label>';
   const cell = (name, content) => '<div class="cell" data-name="' + name + '">' + content + '</div>';
@@ -106,12 +110,12 @@ const contactPage = `<body>
       '<input type="text" data-name="lastName" placeholder="Last Name">') +
     cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
     cell('emailAddress', label('Email') + '<input type="email">') +
-    cell('birthday', label('Birthday') + '<input type="text">') +
+    cell('birthday', label('Birthday') +
+      '<input type="text" onkeyup="this.typed = this.value" onblur="this.value = this.typed || \\'\\'">') +
     cell('hiddenField', label('Hidden') + '<input type="text" style="display: none">') +
     cell('description', label('Description') + '<textarea onblur="this.value = this.value.slice(0, 12)"></textarea>');
   onhashchange = () => setTimeout(() => {
     const isForm = location.hash === '#Contact/create';
-    if (isForm) formsOpened++;
     document.querySelector('main').innerHTML = isForm ? form() : '<a href="#Contact/create">Create Contact</a>';
   }, 200);
 </script>`;
@@ -121,38 +125,19 @@ it('opens the contact form and reads its visible fields, but not the ones that l
   const page = (await manager.getPage('a'))!;
   await page.goto(process.env.ESPO_URL!);
 
-  expect(await moduleRef.get(CrmService).openContactForm('a')).toEqual({
-    wasOpen: false,
-    fields: [
-      { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
-      { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
-      { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
-      { id: 'description', label: 'Description', value: '', isRequired: false },
-    ],
-  });
+  expect(await openContactForm()).toEqual([
+    { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
+    { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
+    { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+    { id: 'birthday', label: 'Birthday', value: '', isRequired: false },
+    { id: 'description', label: 'Description', value: '', isRequired: false },
+  ]);
 });
 
-it('keeps an open contact form and the values in it', async () => {
-  respond = (_, response) => response.writeHead(200, { 'content-type': 'text/html' }).end(contactPage);
-  const page = (await manager.getPage('a'))!;
-  await page.goto(process.env.ESPO_URL!);
-  const crmService = moduleRef.get(CrmService);
-  const { fields } = await crmService.openContactForm('a');
-  const lastName = page.getByRole('textbox', { name: 'Last Name' });
-  await lastName.fill('Petrenko');
-
-  expect(await crmService.openContactForm('a')).toEqual({
-    wasOpen: true,
-    fields: fields.map((field) => (field.label === 'Last Name' ? { ...field, value: 'Petrenko' } : field)),
-  });
-  expect(await lastName.inputValue()).toBe('Petrenko');
-  expect(await page.evaluate('formsOpened')).toBe(1);
-});
-
-it('fails to open the contact form when the session is closed', async () => {
+it('fails to open the contacts page when the session is closed', async () => {
   await manager.close('a');
 
-  await expect(moduleRef.get(CrmService).openContactForm('a')).rejects.toThrow('Session a has no page');
+  await expect(moduleRef.get(CrmService).openContacts('a')).rejects.toThrow('Session a has no page');
 });
 
 describe('frames', () => {
@@ -181,8 +166,11 @@ describe('frames', () => {
       };
     `);
 
-    await crmService.openContactForm('a');
+    await crmService.openContacts('a');
+    expect(await page.evaluate('framed')).toEqual([['Contacts', 0]]);
+    expect(await page.evaluate('clicks')).toEqual(['Contacts']);
 
+    await crmService.openContactForm('a');
     expect(await page.evaluate('framed')).toEqual([
       ['Contacts', 0],
       ['Create Contact', 1],
@@ -192,7 +180,7 @@ describe('frames', () => {
 
   it('shows frames around the filled fields together, then removes them', async () => {
     await openPage();
-    await crmService.openContactForm('a');
+    await openContactForm();
     const getFramed = () =>
       page.evaluate(() =>
         [...document.querySelectorAll('input')]
@@ -214,7 +202,7 @@ describe('frames', () => {
     await openPage();
     await page.evaluate("Element.prototype.animate = () => { throw new Error('No frames'); }");
 
-    await crmService.openContactForm('a');
+    await openContactForm();
 
     expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
   });
@@ -242,7 +230,7 @@ describe('filling in the contact form', () => {
     );
 
   it('fills fields by their ids and returns the values on the screen', async () => {
-    await crmService.openContactForm('a');
+    await openContactForm();
 
     expect(await crmService.fillField('a', 'name.firstName', 'Ivan')).toBe('Ivan');
     expect(await crmService.fillField('a', 'name.lastName', 'Petrenko')).toBe('Petrenko');
@@ -259,8 +247,25 @@ describe('filling in the contact form', () => {
     });
   });
 
+  it('types, changes and clears a date that the form would clear if it were pasted', async () => {
+    await openContactForm();
+    const birthday = page.locator('.cell[data-name="birthday"] input');
+    await birthday.fill('14/05/1990');
+    await birthday.blur();
+    expect(await birthday.inputValue()).toBe('');
+
+    expect(await crmService.fillField('a', 'birthday', '1990-05-14')).toBe('1990-05-14');
+    expect(await birthday.inputValue()).toBe('14/05/1990');
+    expect(await crmService.readContactForm('a')).toContainEqual(
+      expect.objectContaining({ id: 'birthday', value: '1990-05-14' }),
+    );
+    expect(await crmService.fillField('a', 'birthday', '1991-04-05')).toBe('1991-04-05');
+    expect(await birthday.inputValue()).toBe('05/04/1991');
+    expect(await crmService.fillField('a', 'birthday', '')).toBe('');
+  });
+
   it('fills the right field when the form has changed since it was read', async () => {
-    const { fields } = await crmService.openContactForm('a');
+    const fields = await openContactForm();
     await page.evaluate(() => {
       const name = document.querySelector('.cell[data-name="name"]')!;
       name.parentElement!.append(name);
@@ -274,7 +279,7 @@ describe('filling in the contact form', () => {
   it('reads nothing when the form is closed', async () => {
     expect(await crmService.readContactForm('a')).toBeNull();
 
-    const { fields } = await crmService.openContactForm('a');
+    const fields = await openContactForm();
     expect(await crmService.readContactForm('a')).toEqual(fields);
   });
 });
@@ -303,13 +308,15 @@ const savePage = `<body><main></main></body><script>
     const saved = await response.json();
     location.hash = '#Contact/view/1';
     setTimeout(() => {
-      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile');
+      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile') +
+        cell('birthday', saved.birthday === '14/05/1990' ? '14 May, 1990' : 'None');
     }, 300);
   };
   main.innerHTML =
     cell('name', '<input name="firstName" data-name="firstName" type="text" placeholder="First Name">' +
       '<input name="lastName" data-name="lastName" type="text" placeholder="Last Name">') +
     cell('phoneNumber', '<input name="phone" type="text">') +
+    cell('birthday', '<input name="birthday" type="text">') +
     '<button onclick="save()">Save</button>';
 </script>`;
 
@@ -338,6 +345,7 @@ describe('saving the contact', () => {
     await crmService.fillField('a', 'name.firstName', 'Ivan');
     await crmService.fillField('a', 'name.lastName', 'Petrenko');
     await crmService.fillField('a', 'phoneNumber', '230815');
+    await crmService.fillField('a', 'birthday', '1990-05-14');
   });
 
   it('is saved when the contact page shows the values from the form', async () => {

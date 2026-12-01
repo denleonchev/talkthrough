@@ -28,6 +28,7 @@ jobs:
 
   images:
     needs: check
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -410,7 +410,9 @@ describe('audio', () => {
 
     first.socket.emit(SocketEvent.UserAudioRecorded, userChunk);
     await vi.waitFor(() => expect(connectGemini).toHaveBeenCalledTimes(1));
-    connectGemini.mock.calls[0]![1].onAgentAudio(agentPcm);
+    const handlers = connectGemini.mock.calls[0]![1];
+    handlers.onAgentAudio(agentPcm);
+    handlers.onReplyGenerated();
 
     await vi.waitFor(() => expect(first.audio).toEqual([{ pcm: agentPcm, sampleRate: 24_000 }]));
     expect(second.audio).toEqual([]);
@@ -429,8 +431,10 @@ describe('audio', () => {
     const handlers = connectGemini.mock.calls[0]![1];
 
     handlers.onAgentAudio(agentPcm);
+    handlers.onReplyGenerated();
     handlers.onInterrupted();
     handlers.onAgentAudio(agentPcm);
+    handlers.onReplyGenerated();
 
     await vi.waitFor(() => expect(received).toEqual(['audio', 'interrupted', 'audio']));
     expect(onOtherInterrupted).not.toHaveBeenCalled();

@@ -29,6 +29,10 @@ export class AgentService {
     return this.conversationRepository.get(sessionId) ?? null;
   }
 
+  hasUserMessage(sessionId: string): boolean {
+    return this.getChat(sessionId)?.messages.some(({ author }) => author === 'user') ?? false;
+  }
+
   addMessage(sessionId: string, message: ChatMessage) {
     const chat = this.getChat(sessionId);
     if (!chat) return;

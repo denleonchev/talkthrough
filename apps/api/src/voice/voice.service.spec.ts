@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { Chat } from '@talkthrough/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Announce } from '../agent-tools/agent-tool';
 import type { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import type { AgentService } from '../agent/agent.service';
@@ -26,6 +27,7 @@ describe('VoiceService', () => {
   const runTool = vi.fn<AgentToolsService['runTool']>();
   const connect = vi.fn<GeminiLiveClient['connect']>();
   const getChat = vi.fn<(sessionId: string) => Chat | null>();
+  const hasUserMessage = vi.fn<AgentService['hasUserMessage']>();
   const addMessage = vi.fn<AgentService['addMessage']>();
   const appendToLastMessage = vi.fn<AgentService['appendToLastMessage']>();
   const addEntry = vi.fn<SessionLogService['addEntry']>();
@@ -49,6 +51,7 @@ describe('VoiceService', () => {
     for (const mock of [...Object.values(gemini), ...mocks]) mock.mockReset();
     connect.mockReset().mockResolvedValue(gemini);
     getChat.mockReset().mockReturnValue({ messages: [], isReplying: false });
+    hasUserMessage.mockReset().mockReturnValue(true);
     const eventEmitter = new EventEmitter2();
     eventEmitter.on(AgentAudioGeneratedEvent.eventName, onAgentAudio);
     const statuses: string[] = [];
@@ -57,7 +60,7 @@ describe('VoiceService', () => {
       statuses.push(`${sessionId} ${status}`),
     );
     voice = new VoiceService(
-      { getChat, addMessage, appendToLastMessage } as unknown as AgentService,
+      { getChat, hasUserMessage, addMessage, appendToLastMessage } as unknown as AgentService,
       { definitions, runTool } as unknown as AgentToolsService,
       { recordActivity } as unknown as SessionsService,
       { addEntry } as unknown as SessionLogService,
@@ -115,6 +118,7 @@ describe('VoiceService', () => {
     const handlers = await startVoice();
 
     handlers.onAgentAudio(Buffer.from([3, 4]));
+    handlers.onReplyGenerated();
     expect(onAgentAudio.mock.calls).toEqual([
       [{ sessionId: 'a', chunk: { pcm: Buffer.from([3, 4]), sampleRate: 24_000 } }],
     ]);
@@ -133,16 +137,135 @@ describe('VoiceService', () => {
     handlers.onAgentTranscript('!');
     handlers.onTurnCompleted();
     handlers.onAgentTranscript('The contact is saved.');
+    handlers.onReplyGenerated();
 
     expect(addMessage.mock.calls).toEqual([
       ['a', { author: 'user', text: 'Hello' }],
-      ['a', { author: 'agent', text: 'Hi' }],
+      ['a', { author: 'agent', text: 'Hi!' }],
       ['a', { author: 'agent', text: 'The contact is saved.' }],
     ]);
-    expect(appendToLastMessage.mock.calls).toEqual([
-      ['a', ' there'],
-      ['a', '!'],
-    ]);
+    expect(appendToLastMessage.mock.calls).toEqual([['a', ' there']]);
+  });
+
+  describe('showing the text before the audio', () => {
+    const getAudio = () => onAgentAudio.mock.calls.map(([{ chunk: { pcm } }]) => [...(pcm as Buffer)]);
+
+    it('holds a reply until it is generated, then shows all its text before its audio', async () => {
+      const handlers = await startVoice();
+      const order: string[] = [];
+      addMessage.mockImplementation((_, { text }) => void order.push(text));
+      onAgentAudio.mockImplementation(() => void order.push('audio'));
+
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      handlers.onAgentTranscript('The form');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      handlers.onAgentTranscript(' is open.');
+      expect(order).toEqual([]);
+
+      handlers.onReplyGenerated();
+      expect(order).toEqual(['The form is open.', 'audio', 'audio']);
+      expect(getAudio()).toEqual([
+        [1, 2],
+        [3, 4],
+      ]);
+    });
+
+    it('passes on late text and audio at once, then holds the next reply', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Hi');
+      handlers.onReplyGenerated();
+
+      handlers.onAgentTranscript('!');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      expect(appendToLastMessage.mock.calls).toEqual([['a', '!']]);
+      expect(getAudio()).toEqual([[1, 2]]);
+
+      handlers.onTurnCompleted();
+      handlers.onAgentTranscript('Next');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      expect(addMessage).toHaveBeenCalledTimes(1);
+      expect(getAudio()).toEqual([[1, 2]]);
+    });
+
+    it('drops a reply that is interrupted before it is shown', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('The form');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+
+      handlers.onInterrupted();
+      handlers.onTurnCompleted();
+      expect(addMessage).not.toHaveBeenCalled();
+      expect(onAgentAudio).not.toHaveBeenCalled();
+
+      handlers.onAgentTranscript('Yes?');
+      handlers.onReplyGenerated();
+      expect(addMessage.mock.calls).toEqual([['a', { author: 'agent', text: 'Yes?' }]]);
+    });
+
+    it('shows what the agent said before a tool call, then holds the rest', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('One moment.');
+      handlers.onToolCalled({ id: '1', name: 'open_form', args: {} });
+      expect(addMessage).toHaveBeenCalledTimes(1);
+
+      handlers.onAgentTranscript(' Done.');
+      expect(appendToLastMessage).not.toHaveBeenCalled();
+      handlers.onTurnCompleted();
+      expect(appendToLastMessage.mock.calls).toEqual([['a', ' Done.']]);
+    });
+
+    it('shows nothing after the session ends', async () => {
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Hi');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      voice.closeConnection(new SessionEndedEvent('a'));
+      handlers.onReplyGenerated();
+
+      expect(addMessage).not.toHaveBeenCalled();
+      expect(onAgentAudio).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('tool calls before the user speaks', () => {
+    const callEarly = async () => {
+      hasUserMessage.mockReturnValue(false);
+      const handlers = await startVoice();
+      handlers.onAgentTranscript('Welcome!');
+      const call = { id: '1', name: 'open_form', args: {} };
+      handlers.onToolCalled(call);
+      // The user may speak while the call waits in the queue.
+      hasUserMessage.mockReturnValue(true);
+      await vi.waitFor(() =>
+        expect(gemini.sendToolResult.mock.calls).toEqual([
+          [call, { status: 'not_requested', nextStep: expect.stringContaining('Nothing was done') }],
+        ]),
+      );
+      handlers.onAgentTranscript('The form is open.');
+      handlers.onAgentAudio(Buffer.from([1, 2]));
+      return handlers;
+    };
+
+    it('refuses the call, keeps the greeting and drops what the agent says next', async () => {
+      const handlers = await callEarly();
+      handlers.onReplyGenerated();
+      handlers.onTurnCompleted();
+
+      expect(runTool).not.toHaveBeenCalled();
+      expect(addMessage.mock.calls).toEqual([['a', { author: 'agent', text: 'Welcome!' }]]);
+      expect(onAgentAudio).not.toHaveBeenCalled();
+    });
+
+    it.each(['the turn ends', 'the user speaks'])('shows replies again after %s', async (reason) => {
+      const handlers = await callEarly();
+      if (reason === 'the turn ends') handlers.onTurnCompleted();
+      else handlers.onUserTranscript('Create a contact.');
+
+      handlers.onAgentTranscript('Sure.');
+      handlers.onAgentAudio(Buffer.from([3, 4]));
+      handlers.onReplyGenerated();
+      expect(addMessage).toHaveBeenLastCalledWith('a', { author: 'agent', text: 'Sure.' });
+      expect(onAgentAudio).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('drops late transcripts after the session ends', async () => {
@@ -272,7 +395,7 @@ describe('VoiceService', () => {
 
       handlers.onToolCalled(first);
       handlers.onToolCalled(second);
-      await vi.waitFor(() => expect(runTool.mock.calls).toEqual([['a', 'open_form', { a: 1 }]]));
+      await vi.waitFor(() => expect(runTool.mock.calls).toEqual([['a', 'open_form', { a: 1 }, expect.any(Function)]]));
       expect(recordActivity).toHaveBeenCalledTimes(1);
       finishFirst({ status: 'opened' });
 
@@ -299,21 +422,6 @@ describe('VoiceService', () => {
       expect(gemini.sendToolResult).not.toHaveBeenCalled();
     });
 
-    it('reports the save result in a message when the user interrupts the agent during the save', async () => {
-      const handlers = await startVoice();
-      handlers.onToolCalled({ id: '1', name: 'save', args: {} });
-      await vi.waitFor(() => expect(runTool).toHaveBeenCalled());
-      gemini.sendText.mockClear();
-
-      handlers.onToolCallsCancelled(['1']);
-      finishFirst({ status: SaveOutcome.Saved });
-
-      await vi.waitFor(() =>
-        expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining('[CRM] The contact is saved.')]]),
-      );
-      expect(gemini.sendToolResult).not.toHaveBeenCalled();
-    });
-
     it('starts no new tool and sends no result after the session ends', async () => {
       const handlers = await startVoice();
       handlers.onToolCalled(first);
@@ -326,6 +434,146 @@ describe('VoiceService', () => {
 
       expect(runTool).toHaveBeenCalledTimes(1);
       expect(gemini.sendToolResult).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('announcing actions', () => {
+    const call = { id: '1', name: 'open_form', args: {} };
+    let actions: string[];
+    let canProceed: boolean[];
+    let result: GeminiLiveToolResult;
+
+    beforeEach(() => {
+      actions = [];
+      canProceed = [];
+      result = { status: 'opened' };
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        canProceed.push(await announce('Say the first step.'));
+        actions.push('first');
+        canProceed.push(await announce('Say the second step.'));
+        actions.push('second');
+        return result;
+      });
+    });
+
+    const start = async () => {
+      const handlers = await startVoice();
+      gemini.sendText.mockClear();
+      handlers.onToolCalled(call);
+      await vi.waitFor(() => expect(gemini.sendToolResult).toHaveBeenCalledTimes(1));
+      return handlers;
+    };
+
+    const say = (handlers: Awaited<ReturnType<typeof start>>) => {
+      handlers.onAgentTranscript('I will do it.');
+      handlers.onAgentAudio(Buffer.alloc(480));
+      handlers.onReplyGenerated();
+      handlers.onTurnCompleted();
+    };
+
+    const resultMessage = () => expect.stringContaining(`open_form has finished and returned ${JSON.stringify(result)}`);
+
+    it('starts each action after its sentence, then sends the result in a message', async () => {
+      const handlers = await start();
+      expect(gemini.sendToolResult.mock.calls).toEqual([
+        [call, { status: 'say_first', nextStep: expect.stringContaining('Say the first step.') }],
+      ]);
+      expect(actions).toEqual([]);
+
+      say(handlers);
+      expect(actions).toEqual([]);
+      await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([['Say the second step.']]));
+      expect(actions).toEqual(['first']);
+
+      say(handlers);
+      await vi.waitFor(() => expect(gemini.sendText).toHaveBeenLastCalledWith(resultMessage()));
+      expect(actions).toEqual(['first', 'second']);
+      expect(canProceed).toEqual([true, true]);
+      expect(gemini.sendToolResult).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['interrupts', (handlers: Awaited<ReturnType<typeof start>>) => handlers.onInterrupted()],
+      ['speaks', (handlers: Awaited<ReturnType<typeof start>>) => handlers.onUserTranscript('Wait.')],
+    ])('finishes the tool without more sentences when the user %s, and answers first', async (_, speak) => {
+      result = { status: 'failed' };
+      const handlers = await start();
+
+      speak(handlers);
+      handlers.onTurnCompleted();
+      await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+      expect(canProceed).toEqual([false, false]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(gemini.sendText).not.toHaveBeenCalled();
+
+      say(handlers);
+      await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([[resultMessage()]]));
+    });
+
+    it('leaves the result of a started save to its own message', async () => {
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        await announce('Say the first step.');
+        actions.push('first');
+        return { status: 'started' };
+      });
+      const handlers = await start();
+      say(handlers);
+      await vi.waitFor(() => expect(actions).toEqual(['first']));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(gemini.sendText).not.toHaveBeenCalled();
+    });
+
+    it('runs the next tool while the result waits for the answer', async () => {
+      const handlers = await start();
+      handlers.onInterrupted();
+      await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+
+      runTool.mockResolvedValueOnce({ status: 'read' });
+      const readForm = { id: '2', name: 'read_form', args: {} };
+      handlers.onToolCalled(readForm);
+
+      await vi.waitFor(() => expect(gemini.sendToolResult).toHaveBeenLastCalledWith(readForm, { status: 'read' }));
+      expect(gemini.sendText).not.toHaveBeenCalled();
+    });
+
+    it('drops a sentence that comes too late, but not the answer to the result', async () => {
+      let finishAction!: () => void;
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        canProceed.push(await announce('Say the first step.'));
+        actions.push('first');
+        await new Promise<void>((resolve) => (finishAction = resolve));
+        return result;
+      });
+      const handlers = await startVoice();
+      gemini.sendText.mockClear();
+      vi.useFakeTimers();
+      handlers.onToolCalled(call);
+      await vi.advanceTimersByTimeAsync(6_100);
+      expect(actions).toEqual(['first']);
+      expect(canProceed).toEqual([true]);
+
+      handlers.onAgentTranscript('I will do it.');
+      handlers.onAgentAudio(Buffer.alloc(480));
+      handlers.onReplyGenerated();
+      expect(addMessage).not.toHaveBeenCalled();
+      expect(onAgentAudio).not.toHaveBeenCalled();
+
+      finishAction();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(gemini.sendText.mock.calls).toEqual([[resultMessage()]]);
+      handlers.onTurnCompleted();
+      say(handlers);
+      expect(addMessage).toHaveBeenCalledWith('a', { author: 'agent', text: 'I will do it.' });
+    });
+
+    it('finishes the tool and sends nothing when the connection closes', async () => {
+      const handlers = await start();
+      handlers.onClosed('1011');
+
+      await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+      expect(canProceed).toEqual([false, false]);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(gemini.sendText).not.toHaveBeenCalled();
     });
   });
 

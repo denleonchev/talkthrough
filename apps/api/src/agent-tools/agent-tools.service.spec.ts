@@ -22,7 +22,7 @@ let save: ReturnType<typeof createTool>;
 let saveStates: SaveStatesRepository;
 let service: AgentToolsService;
 
-const runTool = (name: ToolName, sessionId = 'a') => service.runTool(sessionId, name, {});
+const runTool = (name: ToolName, sessionId = 'a') => service.runTool(sessionId, name, {}, async () => true);
 
 beforeEach(() => {
   openContactForm = createTool(ToolName.OpenContactForm, ToolStatus.Opened);

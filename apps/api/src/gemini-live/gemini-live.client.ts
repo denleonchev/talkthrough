@@ -47,6 +47,7 @@ export interface GeminiLiveHandlers {
   onUserTranscript: (text: string) => void;
   onAgentTranscript: (text: string) => void;
   onInterrupted: () => void;
+  onReplyGenerated: () => void;
   onTurnCompleted: () => void;
   onToolCalled: (call: GeminiLiveToolCall) => void;
   onToolCallsCancelled: (callIds: string[]) => void;
@@ -172,6 +173,7 @@ export class GeminiLiveClient {
     for (const { id, name, args = {} } of toolCall?.functionCalls ?? []) {
       if (id && name) handlers.onToolCalled({ id, name, args });
     }
+    if (serverContent?.generationComplete) handlers.onReplyGenerated();
     if (serverContent?.turnComplete) handlers.onTurnCompleted();
   }
 

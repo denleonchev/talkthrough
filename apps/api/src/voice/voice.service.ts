@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { type AudioChunk, type ChatMessage, SessionLogKind, VoiceConnectionStatus } from '@talkthrough/shared';
-import { ToolName } from '../agent-tools/agent-tool';
+import { type Announce, ToolName, ToolStatus } from '../agent-tools/agent-tool';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { ContactSaveFinishedEvent } from '../agent-tools/contact-save-finished.event';
 import { AgentService } from '../agent/agent.service';
@@ -10,6 +10,7 @@ import {
   GeminiLiveClient,
   type GeminiLiveHandlers,
   type GeminiLiveToolCall,
+  type GeminiLiveToolResult,
   ResumptionRefusedError,
 } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
@@ -17,6 +18,7 @@ import { SessionLogService } from '../session-log/session-log.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { AgentAudioGeneratedEvent } from './agent-audio-generated.event';
 import { AgentInterruptedEvent } from './agent-interrupted.event';
+import { AgentSpeech, SentenceOutcome } from './agent-speech';
 import { VoiceConnectionUpdatedEvent } from './voice-connection-updated.event';
 import { type VoiceConnection, VoiceConnectionRepository } from './voice-connection.repository';
 import { VOICE_INSTRUCTIONS } from './voice.instructions';
@@ -24,9 +26,16 @@ import { VOICE_INSTRUCTIONS } from './voice.instructions';
 const MIN_SAMPLE_RATE = 8_000;
 const MAX_SAMPLE_RATE = 192_000;
 const AGENT_SAMPLE_RATE = 24_000;
+const AGENT_BYTES_PER_MS = (AGENT_SAMPLE_RATE * Int16Array.BYTES_PER_ELEMENT) / 1_000;
 const RECONNECT_DELAY_MS = 5_000;
 const LANGUAGE_CODE = 'en';
-const GREETING_REQUEST = 'The user has just joined. Greet them in one sentence.';
+const GREETING_REQUEST =
+  'The user has just joined and has not asked for anything yet. Greet them in one sentence, do not call any tools, then wait for them to speak.';
+const NOT_REQUESTED = {
+  status: ToolStatus.NotRequested,
+  nextStep:
+    'Nothing was done. The user has not asked for anything yet. Do not call any tools, do not say that anything was done, and wait for the user to speak.',
+};
 const NEW_CONVERSATION_REQUEST =
   'The connection was lost, and you cannot remember the earlier conversation. Tell the user this in one sentence and ask how to continue.';
 const SAVE_MESSAGES: Record<SaveOutcome, string> = {
@@ -74,11 +83,6 @@ export class VoiceService {
       tool: ToolName.Save,
       result: { status: outcome },
     });
-    this.sendSaveOutcome(sessionId, outcome);
-  }
-
-  // Not a tool result: if the user interrupts the agent, Gemini cancels the call and never gets its result.
-  private sendSaveOutcome(sessionId: string, outcome: SaveOutcome) {
     this.voiceConnectionRepository.get(sessionId)?.gemini?.sendText(SAVE_MESSAGES[outcome]);
   }
 
@@ -122,6 +126,11 @@ export class VoiceService {
     let previousTool = Promise.resolve();
     let currentAuthor: ChatMessage['author'] | null = null;
     let heardText = '';
+    let heldText = '';
+    let heldAudio: Buffer<ArrayBuffer>[] = [];
+    let isReplyShown = false;
+    let isReplyDropped = false;
+    const speech = new AgentSpeech(() => this.isCurrent(sessionId, connection) && connection.gemini !== null);
 
     const logHeardText = () => {
       const text = heardText.trim();
@@ -137,56 +146,150 @@ export class VoiceService {
       currentAuthor = author;
     };
 
-    const runTool = async (call: GeminiLiveToolCall) => {
+    const sendAudio = (pcm: Buffer<ArrayBuffer>) => {
+      if (!this.isCurrent(sessionId, connection)) return;
+      speech.addAudio(pcm.byteLength / AGENT_BYTES_PER_MS);
+      const chunk: AudioChunk = { pcm, sampleRate: AGENT_SAMPLE_RATE };
+      this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
+    };
+
+    const dropHeldReply = () => {
+      heldText = '';
+      heldAudio = [];
+    };
+
+    const showHeldReply = () => {
+      const text = heldText;
+      const audio = heldAudio;
+      dropHeldReply();
+      if (text) addTranscript('agent', text);
+      audio.forEach(sendAudio);
+    };
+
+    const stopAudio = () => {
+      speech.stopAudio();
+      this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
+    };
+
+    const sendResultWhenFree = async (name: string, result: GeminiLiveToolResult) => {
+      await speech.waitUntilFree();
+      if (!this.isCurrent(sessionId, connection)) return;
+      isReplyDropped = false;
+      connection.gemini?.sendText(
+        `This message is not from the user. ${name} has finished and returned ${JSON.stringify(result)}. If it has a nextStep, do what it says. Otherwise, tell the user the result.`,
+      );
+    };
+
+    // Gemini speaks only after it gets the tool result, so the first result asks for the first sentence.
+    const createAnnouncer = (call: GeminiLiveToolCall, isNeeded: () => boolean) => {
+      let hasAnnounced = false;
+      let isInterrupted = false;
+      let isSentenceMissed = false;
+      let userSpeechCount = 0;
+
+      const announce: Announce = async (request) => {
+        if (!hasAnnounced) userSpeechCount = speech.userSpeechCount;
+        isInterrupted ||= !isNeeded() || speech.userSpeechCount !== userSpeechCount;
+        if (isInterrupted || isSentenceMissed) return !isInterrupted;
+
+        speech.expectSentence();
+        if (hasAnnounced) {
+          connection.gemini?.sendText(request);
+        } else {
+          hasAnnounced = true;
+          const nextStep = `Nothing has been done yet. ${request} Do not call any tools.`;
+          connection.gemini?.sendToolResult(call, { status: ToolStatus.SayFirst, nextStep });
+        }
+        const outcome = await speech.waitForSentence();
+        isInterrupted = outcome === SentenceOutcome.Interrupted;
+        isSentenceMissed = outcome === SentenceOutcome.NotStarted || outcome === SentenceOutcome.TooLong;
+        if (isSentenceMissed) {
+          this.logger.warn({ sessionId, tool: call.name, outcome }, 'The sentence before an action was not played');
+          dropHeldReply();
+          isReplyDropped = true;
+          stopAudio();
+        }
+        return !isInterrupted;
+      };
+
+      return { announce, hasAnnounced: () => hasAnnounced };
+    };
+
+    const runTool = async (call: GeminiLiveToolCall, isRequested: boolean) => {
       const isNeeded = () => this.isCurrent(sessionId, connection) && !cancelledCallIds.has(call.id);
       if (!isNeeded()) return;
       this.sessionsService.recordActivity(sessionId);
       const startedAt = Date.now();
-      const result = await this.agentToolsService.runTool(sessionId, call.name, call.args);
+      const { announce, hasAnnounced } = createAnnouncer(call, isNeeded);
+      const result = isRequested
+        ? await this.agentToolsService.runTool(sessionId, call.name, call.args, announce)
+        : NOT_REQUESTED;
       const durationMs = Date.now() - startedAt;
       this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
       this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Saw, tool: call.name, result, durationMs });
-      if (isNeeded()) {
-        connection.gemini?.sendToolResult(call, result);
+      if (hasAnnounced()) {
+        // Not awaited: the agent's answer may need the next tool. The result of a started save comes in its own message,
+        // which could arrive before this one.
+        if (result.status !== ToolStatus.Started) void sendResultWhenFree(call.name, result);
         return;
       }
-      const saveOutcome = Object.values(SaveOutcome).find((outcome) => outcome === result.status);
-      if (saveOutcome) this.sendSaveOutcome(sessionId, saveOutcome);
+      if (isNeeded()) connection.gemini?.sendToolResult(call, result);
     };
 
     return {
       onAgentAudio: (pcm) => {
-        if (!this.isCurrent(sessionId, connection)) return;
-        const chunk: AudioChunk = { pcm, sampleRate: AGENT_SAMPLE_RATE };
-        this.eventEmitter.emit(AgentAudioGeneratedEvent.eventName, new AgentAudioGeneratedEvent(sessionId, chunk));
+        if (isReplyDropped) return;
+        speech.startReply();
+        if (isReplyShown) sendAudio(pcm);
+        else heldAudio.push(pcm);
       },
       onUserTranscript: (text) => {
+        isReplyDropped = false;
+        speech.recordUserSpeech();
         this.sessionsService.recordActivity(sessionId);
         addTranscript('user', text);
         if (this.isCurrent(sessionId, connection)) heardText += text;
       },
       onAgentTranscript: (text) => {
         logHeardText();
-        addTranscript('agent', text);
+        if (isReplyDropped) return;
+        speech.startReply();
+        if (isReplyShown) addTranscript('agent', text);
+        else heldText += text;
       },
       onInterrupted: () => {
+        dropHeldReply();
+        isReplyShown = false;
+        speech.recordUserSpeech();
         if (!this.isCurrent(sessionId, connection)) return;
         this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Interrupted });
-        this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
+        stopAudio();
+      },
+      onReplyGenerated: () => {
+        showHeldReply();
+        isReplyShown = true;
       },
       onTurnCompleted: () => {
         logHeardText();
+        showHeldReply();
+        isReplyShown = false;
+        isReplyDropped = false;
+        speech.endTurn();
         currentAuthor = null;
       },
       onToolCalled: (call) => {
         if (!this.isCurrent(sessionId, connection)) return;
         logHeardText();
+        showHeldReply();
+        isReplyShown = false;
         this.sessionLogService.addEntry(sessionId, {
           kind: SessionLogKind.Decided,
           tool: call.name,
           args: call.args,
         });
-        previousTool = previousTool.then(() => runTool(call));
+        const isRequested = this.agentService.hasUserMessage(sessionId);
+        isReplyDropped = !isRequested;
+        previousTool = previousTool.then(() => runTool(call, isRequested));
       },
       onToolCallsCancelled: (callIds) => callIds.forEach((id) => cancelledCallIds.add(id)),
       onResumptionHandleReceived: (handle) => {

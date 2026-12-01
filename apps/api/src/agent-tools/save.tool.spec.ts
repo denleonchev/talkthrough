@@ -1,6 +1,7 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type CrmService, SaveOutcome } from '../crm/crm.service';
+import type { Announce } from './agent-tool';
 import { ContactSaveFinishedEvent } from './contact-save-finished.event';
 import { SaveState, SaveStatesRepository } from './save-states.repository';
 import { SaveTool } from './save.tool';
@@ -10,14 +11,25 @@ let failSave: (error: Error) => void;
 let saveStates: SaveStatesRepository;
 let onFinished: ReturnType<typeof vi.fn<(event: ContactSaveFinishedEvent) => void>>;
 let tool: SaveTool;
+const saveContact = vi.fn<CrmService['saveContact']>();
+const announce = vi.fn<Announce>();
+
+const startSave = async () => {
+  const running = tool.run('a', {}, announce);
+  await vi.advanceTimersByTimeAsync(0);
+  return { running };
+};
 
 beforeEach(() => {
   vi.useFakeTimers();
-  const saveContact = () =>
-    new Promise<SaveOutcome>((resolve, reject) => {
-      finishSave = resolve;
-      failSave = reject;
-    });
+  saveContact.mockReset().mockImplementation(
+    () =>
+      new Promise<SaveOutcome>((resolve, reject) => {
+        finishSave = resolve;
+        failSave = reject;
+      }),
+  );
+  announce.mockReset().mockResolvedValue(true);
   saveStates = new SaveStatesRepository();
   onFinished = vi.fn();
   const eventEmitter = new EventEmitter2();
@@ -34,7 +46,7 @@ it.each([
   [SaveOutcome.NotSaved, undefined],
   [SaveOutcome.Unclear, SaveState.Unclear],
 ])('returns %s and changes the state to %s', async (outcome, state) => {
-  const running = tool.run('a');
+  const { running } = await startSave();
   expect(saveStates.get('a')).toBe(SaveState.Saving);
   finishSave(outcome);
 
@@ -44,8 +56,33 @@ it.each([
   expect(onFinished).not.toHaveBeenCalled();
 });
 
+it('clicks Save only after the sentence', async () => {
+  let finishSentence!: (canSave: boolean) => void;
+  announce.mockReturnValue(new Promise((resolve) => (finishSentence = resolve)));
+  await startSave();
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(saveContact).not.toHaveBeenCalled();
+
+  finishSentence(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(saveContact).toHaveBeenCalledTimes(1);
+});
+
+it('does not click Save and needs a new read-back when the user speaks before the sentence ends', async () => {
+  saveStates.set('a', SaveState.ReadBack);
+  announce.mockResolvedValue(false);
+
+  const { running } = await startSave();
+  expect(await running).toMatchObject({
+    status: 'interrupted',
+    nextStep: expect.stringContaining('nothing was saved'),
+  });
+  expect(saveContact).not.toHaveBeenCalled();
+  expect(saveStates.get('a')).toBeUndefined();
+});
+
 it('returns that the contact is not saved when Save could not be clicked', async () => {
-  const running = tool.run('a');
+  const { running } = await startSave();
   failSave(new Error('The contact form is closed'));
 
   expect(await running).toEqual({ status: 'not_saved' });
@@ -53,7 +90,7 @@ it('returns that the contact is not saved when Save could not be clicked', async
 });
 
 it('reports the result later when the save takes more than 5 seconds', async () => {
-  const running = tool.run('a');
+  const { running } = await startSave();
   await vi.advanceTimersByTimeAsync(5_000);
 
   expect(await running).toEqual({ status: 'started' });
@@ -67,7 +104,7 @@ it('reports the result later when the save takes more than 5 seconds', async () 
 });
 
 it('keeps no state when the session ends during the save', async () => {
-  const running = tool.run('a');
+  const { running } = await startSave();
   saveStates.remove('a');
   finishSave(SaveOutcome.Unclear);
   await running;
