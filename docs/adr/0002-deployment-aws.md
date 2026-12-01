@@ -7,6 +7,6 @@
 - Secrets in env, never in the repo.
 - Logs: pino JSON to stdout → Docker `awslogs` driver, non-blocking → CloudWatch.
 
-**Why:** the mic needs HTTPS. No AWS keys in the app or GitHub. A slow CloudWatch must not freeze the app.
+**Why:** sessions and Chromium run in memory, so one long-running server is enough for a prototype. The mic needs HTTPS, and Caddy gets the certificates itself. Terraform keeps the setup in code. No AWS keys in the app or GitHub. A slow CloudWatch must not freeze the app.
 
 **Limit:** a deploy drops live sessions.

@@ -2,11 +2,11 @@
 
 A voice agent that creates a contact in [EspoCRM](https://www.espocrm.com/)'s public demo while you watch. It explains its steps, and you can interrupt it, correct a value or ask a question.
 
-It's a prototype for one workflow. What it aims for is in [Vision and scope](docs/vision-and-scope.md).
+It's a prototype for one workflow. What it aims for is in [Vision and scope](docs/vision-and-scope.md). How it works is in the [technical notes (PDF)](apps/web/public/technical-notes.pdf), with sequence diagrams also in [ADR 5](docs/adr/0005-llm-agent.md).
 
 ## Try it
 
-Contacts are saved in a **public** demo, so use only made-up details. Headphones work best. Press **Start** after the CRM login, then say:
+Contacts are saved in a **public** demo, so use only made-up details. Headphones work best. Press **Start conversation** after the CRM login, then say:
 
 1. "Please create a contact for Ivan Testenko."
 2. "The email is ivan at example dot com."
@@ -55,13 +55,13 @@ Open http://localhost:5173. The other settings are in [.env.example](.env.exampl
 ## Tests
 
 - `npm test` runs the tests. They need Chromium but not Gemini or the real CRM.
-- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values and saved contacts, and that one reply includes the contact's name. It runs in CI when a pull request changes the agent, and its results can vary.
+- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values, saved contacts and parts of some replies, such as the sentences before clicks. It doesn't check interruptions. It runs in CI when a pull request into `main` changes the agent, and its results can vary.
 
 ## Limitations
 
 - One workflow, in English. Fields that link to other records aren't supported.
-- The agent explains each step after it, not during it. In our prototype, Gemini cut off speech that started before a tool call.
+- Before opening the first form and before every save, the agent says what it will click. It fills in fields first and talks about them afterwards. If you speak at the very end of the sentence before Save, the contact can still be saved.
 - Speech can be misheard, so check the details on the CRM screen before saying yes. The model can also take another answer for a yes.
-- The model makes mistakes sometimes. In one eval run, the agent didn't reply, and we don't know why.
+- The model makes mistakes sometimes. In one eval run, the agent didn't reply, and we don't know why. Gemini sometimes adds unrelated text to a reply.
 - If a save takes longer than 5 s, its result can cut off the agent's speech.
 - Sessions are kept in memory, two at a time by default, so a restart ends them. Reply times and load haven't been measured for this version.
