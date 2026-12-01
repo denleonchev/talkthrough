@@ -55,7 +55,7 @@ Open http://localhost:5173. The other settings are in [.env.example](.env.exampl
 ## Tests
 
 - `npm test` runs the tests. They need Chromium but not Gemini or the real CRM.
-- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values, saved contacts and parts of some replies, such as the sentences before clicks. It doesn't check interruptions. It runs in CI when a pull request into `main` changes the agent, and its results can vary.
+- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values, saved contacts and parts of some replies, such as the sentences before clicks. It doesn't check interruptions. It runs in CI when a pull request into `main` changes the agent, and its results can vary, so each scenario must pass 2 of 3 runs. Calling `save` without a yes, saving twice, or guessing an email, birthday or salutation fails the eval even once.
 
 ## Limitations
 

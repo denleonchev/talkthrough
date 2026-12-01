@@ -40,18 +40,30 @@ export interface ToolCall {
   args: Record<string, unknown>;
 }
 
+export interface FilledValue {
+  phrase: string;
+  label: string;
+  value: string;
+}
+
 export interface ConversationResult {
   toolCalls: ToolCall[];
+  filledValues: FilledValue[];
   form: Record<string, string>;
   savedContacts: Record<string, string>[];
   replies: Record<string, string>;
   heard: string;
+  /** Why the conversation stopped early. The other fields show what happened before that. */
+  error: string | null;
 }
 
 class FakeCrm {
   readonly form: Record<string, string> = Object.fromEntries(Object.values(LABELS).map((label) => [label, '']));
+  readonly filledValues: FilledValue[] = [];
   readonly savedContacts: Record<string, string>[] = [];
   private isOpen = false;
+
+  constructor(private readonly getCurrentPhrase: () => string) {}
 
   async openContacts() {}
 
@@ -67,7 +79,10 @@ class FakeCrm {
   async fillField(_: string, fieldId: string, value: string) {
     const label = LABELS[fieldId]!;
     const canFill = label !== SALUTATION || ['', ...SALUTATION_OPTIONS].includes(value);
-    if (canFill) this.form[label] = value;
+    if (canFill) {
+      this.form[label] = value;
+      this.filledValues.push({ phrase: this.getCurrentPhrase(), label, value });
+    }
     return this.form[label]!;
   }
 
@@ -91,7 +106,8 @@ class FakeCrm {
 
 export async function runConversation(phrases: string[]): Promise<ConversationResult> {
   const speeches = await Promise.all(phrases.map(getSpeech));
-  const crm = new FakeCrm();
+  let currentPhrase = '';
+  const crm = new FakeCrm(() => currentPhrase);
   let hasUserSpoken = false;
   const moduleRef = await Test.createTestingModule({ imports: [EventEmitterModule.forRoot(), VoiceModule] })
     .overrideProvider(CrmService)
@@ -114,7 +130,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   const toolCalls: ToolCall[] = [];
   const replies: Record<string, string> = {};
   let heard = '';
-  let currentPhrase = '';
+  let conversationError: string | null = null;
   let closeReason: string | null = null;
   let runningTools = 0;
   let replyEndsAt = 0;
@@ -180,10 +196,13 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
       speech = Buffer.from(nextSpeech);
       await waitForReply();
     }
-    return { toolCalls, form: crm.form, savedContacts: crm.savedContacts, replies, heard };
+  } catch (error) {
+    conversationError = (error as Error).message;
   } finally {
     clearInterval(microphone);
     voiceService.closeConnection(new SessionEndedEvent(SESSION_ID));
     await moduleRef.close();
   }
+  const { filledValues, form, savedContacts } = crm;
+  return { toolCalls, filledValues, form, savedContacts, replies, heard, error: conversationError };
 }
