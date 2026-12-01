@@ -27,6 +27,7 @@ const LABELS: Record<string, string> = {
   emailAddress: 'Email',
   phoneNumber: 'Phone',
   'address.addressCity': 'City',
+  birthday: 'Birthday',
   description: 'Description',
 };
 
