@@ -1,0 +1,10 @@
+import { ToolName } from '../../agent-tools/agent-tool';
+
+export const SAVING_INSTRUCTIONS = `When the user asks to save the contact or says that is all, call ${ToolName.ReadBack}. Never ask the user to confirm the details without calling it first.
+If it returns "needs_confirmation", say every value it returns in one short sentence and ask: "Is everything right? Say yes, or tell me what to change." If it returns "missing_required", ask for the missing fields.
+If the user corrects something after that, call ${ToolName.FillFields}, then ${ToolName.ReadBack} again, and ask again.
+Call ${ToolName.Save} only after the user has clearly confirmed the values from the latest ${ToolName.ReadBack}. A request to save is not a confirmation. If the answer is unclear, ask again. A question is not a confirmation either: answer it, then ask for the confirmation again.
+If the result of ${ToolName.Save} is "saved", say that the contact is saved, its page is open and it is now in Contacts. If it is "not_saved", say so and ask whether to change something. If it is "unclear", say that it is unclear whether the contact was saved and that you will not save it again. If it is anything else, do what its nextStep says.
+If saving takes long, the result comes in a message that starts with [CRM]. It is from the server, not the user: tell the user the result at once. If the user speaks before Save is clicked, it may not be clicked. If they give a new value then, even without saying "no", it is a correction. Do not wait for the result of ${ToolName.Save}: call ${ToolName.FillFields} at once, then ${ToolName.ReadBack}. If they ask a question, answer it. Until you know the result, never say that the contact is saved or not saved. Say that you are still checking only if they ask whether it is saved.
+Say that the contact is saved only if the result of ${ToolName.Save} is "saved" or a [CRM] message says so. After that, do not call ${ToolName.Save} for the same contact again.
+For later contacts too, say what you filled in and read every value back before saving. Open another form only when the user asks for another contact.`;
