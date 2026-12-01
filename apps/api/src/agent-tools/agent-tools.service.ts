@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import type { GeminiLiveTool, GeminiLiveToolResult } from '../gemini-live/gemini-live.client';
 import { SessionEndedEvent } from '../scenario/session-ended.event';
-import { type AgentTool, ToolName, ToolStatus } from './agent-tool';
+import { type AgentTool, type Announce, ToolName, ToolStatus } from './agent-tool';
 import { FillFieldsTool } from './fill-fields.tool';
 import { OpenContactFormTool } from './open-contact-form.tool';
 import { ReadBackTool } from './read-back.tool';
@@ -41,7 +41,12 @@ export class AgentToolsService {
     this.definitions = this.tools.map(({ definition }) => definition);
   }
 
-  async runTool(sessionId: string, name: string, args: Record<string, unknown>): Promise<GeminiLiveToolResult> {
+  async runTool(
+    sessionId: string,
+    name: string,
+    args: Record<string, unknown>,
+    announce: Announce,
+  ): Promise<GeminiLiveToolResult> {
     const tool = this.tools.find(({ definition }) => definition.name === name);
     if (!tool) return { status: ToolStatus.UnknownTool };
 
@@ -54,7 +59,7 @@ export class AgentToolsService {
       this.saveStatesRepository.remove(sessionId);
     }
     try {
-      const result = await tool.run(sessionId, args);
+      const result = await tool.run(sessionId, args, announce);
       if (result.status === ToolStatus.Opened) this.saveStatesRepository.remove(sessionId);
       if (result.status === ToolStatus.NeedsConfirmation && state !== SaveState.Unclear) {
         this.saveStatesRepository.set(sessionId, SaveState.ReadBack);

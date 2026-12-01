@@ -22,13 +22,17 @@ export const ToolStatus = {
   SaveInProgress: 'save_in_progress',
   SaveUnclear: 'save_unclear',
   Started: 'started',
+  SayFirst: 'say_first',
   NotRequested: 'not_requested',
   InvalidArguments: 'invalid_arguments',
   Failed: 'failed',
   UnknownTool: 'unknown_tool',
 } as const;
 
+/** Asks the agent to say one sentence and resolves when the next action can start, even after an interruption. */
+export type Announce = (request: string) => Promise<void>;
+
 export interface AgentTool {
   readonly definition: GeminiLiveTool & { name: ToolName };
-  run(sessionId: string, args: Record<string, unknown>): Promise<GeminiLiveToolResult>;
+  run(sessionId: string, args: Record<string, unknown>, announce: Announce): Promise<GeminiLiveToolResult>;
 }
