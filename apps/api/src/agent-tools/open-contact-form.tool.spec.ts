@@ -27,6 +27,7 @@ beforeEach(() => {
   announce.mockReset().mockImplementation(async (request) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     steps.push(request.includes('click Create Contact') ? 'say create' : 'say contacts');
+    return true;
   });
   const crmService = { readContactForm, openContacts, openContactForm } as unknown as CrmService;
   tool = new OpenContactFormTool(crmService, new ExplainedSessionsRepository());

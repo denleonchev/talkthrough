@@ -422,21 +422,6 @@ describe('VoiceService', () => {
       expect(gemini.sendToolResult).not.toHaveBeenCalled();
     });
 
-    it('reports the save result in a message when the user interrupts the agent during the save', async () => {
-      const handlers = await startVoice();
-      handlers.onToolCalled({ id: '1', name: 'save', args: {} });
-      await vi.waitFor(() => expect(runTool).toHaveBeenCalled());
-      gemini.sendText.mockClear();
-
-      handlers.onToolCallsCancelled(['1']);
-      finishFirst({ status: SaveOutcome.Saved });
-
-      await vi.waitFor(() =>
-        expect(gemini.sendText.mock.calls).toEqual([[expect.stringContaining('[CRM] The contact is saved.')]]),
-      );
-      expect(gemini.sendToolResult).not.toHaveBeenCalled();
-    });
-
     it('starts no new tool and sends no result after the session ends', async () => {
       const handlers = await startVoice();
       handlers.onToolCalled(first);
@@ -455,15 +440,17 @@ describe('VoiceService', () => {
   describe('announcing actions', () => {
     const call = { id: '1', name: 'open_form', args: {} };
     let actions: string[];
+    let canProceed: boolean[];
     let result: GeminiLiveToolResult;
 
     beforeEach(() => {
       actions = [];
+      canProceed = [];
       result = { status: 'opened' };
       runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
-        await announce('Say the first step.');
+        canProceed.push(await announce('Say the first step.'));
         actions.push('first');
-        await announce('Say the second step.');
+        canProceed.push(await announce('Say the second step.'));
         actions.push('second');
         return result;
       });
@@ -501,6 +488,7 @@ describe('VoiceService', () => {
       say(handlers);
       await vi.waitFor(() => expect(gemini.sendText).toHaveBeenLastCalledWith(resultMessage()));
       expect(actions).toEqual(['first', 'second']);
+      expect(canProceed).toEqual([true, true]);
       expect(gemini.sendToolResult).toHaveBeenCalledTimes(1);
     });
 
@@ -514,11 +502,25 @@ describe('VoiceService', () => {
       speak(handlers);
       handlers.onTurnCompleted();
       await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+      expect(canProceed).toEqual([false, false]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(gemini.sendText).not.toHaveBeenCalled();
 
       say(handlers);
       await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([[resultMessage()]]));
+    });
+
+    it('leaves the result of a started save to its own message', async () => {
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        await announce('Say the first step.');
+        actions.push('first');
+        return { status: 'started' };
+      });
+      const handlers = await start();
+      say(handlers);
+      await vi.waitFor(() => expect(actions).toEqual(['first']));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(gemini.sendText).not.toHaveBeenCalled();
     });
 
     it('runs the next tool while the result waits for the answer', async () => {
@@ -537,7 +539,7 @@ describe('VoiceService', () => {
     it('drops a sentence that comes too late, but not the answer to the result', async () => {
       let finishAction!: () => void;
       runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
-        await announce('Say the first step.');
+        canProceed.push(await announce('Say the first step.'));
         actions.push('first');
         await new Promise<void>((resolve) => (finishAction = resolve));
         return result;
@@ -548,6 +550,7 @@ describe('VoiceService', () => {
       handlers.onToolCalled(call);
       await vi.advanceTimersByTimeAsync(6_100);
       expect(actions).toEqual(['first']);
+      expect(canProceed).toEqual([true]);
 
       handlers.onAgentTranscript('I will do it.');
       handlers.onAgentAudio(Buffer.alloc(480));
@@ -568,6 +571,7 @@ describe('VoiceService', () => {
       handlers.onClosed('1011');
 
       await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+      expect(canProceed).toEqual([false, false]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(gemini.sendText).not.toHaveBeenCalled();
     });

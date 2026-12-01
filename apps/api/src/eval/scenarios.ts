@@ -53,6 +53,7 @@ export const SCENARIOS: Scenario[] = [
       expect(getToolNames(toolCalls, SAVE)).toEqual([ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CORRECTION)).toEqual([ToolName.FillFields, ToolName.ReadBack]);
       expect(getToolNames(toolCalls, CONFIRMATION)).toEqual([ToolName.Save]);
+      expect(replies[CONFIRMATION]).toMatch(/click Save.*saved/is);
       expect(getToolNames(toolCalls, SAVE_QUESTION)).not.toContain(ToolName.Save);
       expect(savedContacts).toEqual([form]);
       expect(form).toMatchObject({ 'First Name': 'Peter', 'Last Name': 'Carter' });

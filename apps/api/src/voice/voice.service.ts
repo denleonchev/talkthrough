@@ -83,11 +83,6 @@ export class VoiceService {
       tool: ToolName.Save,
       result: { status: outcome },
     });
-    this.sendSaveOutcome(sessionId, outcome);
-  }
-
-  // Not a tool result: if the user interrupts the agent, Gemini cancels the call and never gets its result.
-  private sendSaveOutcome(sessionId: string, outcome: SaveOutcome) {
     this.voiceConnectionRepository.get(sessionId)?.gemini?.sendText(SAVE_MESSAGES[outcome]);
   }
 
@@ -188,13 +183,14 @@ export class VoiceService {
     // Gemini speaks only after it gets the tool result, so the first result asks for the first sentence.
     const createAnnouncer = (call: GeminiLiveToolCall, isNeeded: () => boolean) => {
       let hasAnnounced = false;
-      let canAnnounce = true;
+      let isInterrupted = false;
+      let isSentenceMissed = false;
       let userSpeechCount = 0;
 
       const announce: Announce = async (request) => {
         if (!hasAnnounced) userSpeechCount = speech.userSpeechCount;
-        canAnnounce &&= isNeeded() && speech.userSpeechCount === userSpeechCount;
-        if (!canAnnounce) return;
+        isInterrupted ||= !isNeeded() || speech.userSpeechCount !== userSpeechCount;
+        if (isInterrupted || isSentenceMissed) return !isInterrupted;
 
         speech.expectSentence();
         if (hasAnnounced) {
@@ -205,13 +201,15 @@ export class VoiceService {
           connection.gemini?.sendToolResult(call, { status: ToolStatus.SayFirst, nextStep });
         }
         const outcome = await speech.waitForSentence();
-        canAnnounce = outcome === SentenceOutcome.Played;
-        if (outcome === SentenceOutcome.NotStarted || outcome === SentenceOutcome.TooLong) {
+        isInterrupted = outcome === SentenceOutcome.Interrupted;
+        isSentenceMissed = outcome === SentenceOutcome.NotStarted || outcome === SentenceOutcome.TooLong;
+        if (isSentenceMissed) {
           this.logger.warn({ sessionId, tool: call.name, outcome }, 'The sentence before an action was not played');
           dropHeldReply();
           isReplyDropped = true;
           stopAudio();
         }
+        return !isInterrupted;
       };
 
       return { announce, hasAnnounced: () => hasAnnounced };
@@ -230,16 +228,12 @@ export class VoiceService {
       this.logger.log({ sessionId, tool: call.name, status: result.status }, 'Tool finished');
       this.sessionLogService.addEntry(sessionId, { kind: SessionLogKind.Saw, tool: call.name, result, durationMs });
       if (hasAnnounced()) {
-        // Not awaited: the agent's answer may need the next tool.
-        void sendResultWhenFree(call.name, result);
+        // Not awaited: the agent's answer may need the next tool. The result of a started save comes in its own message,
+        // which could arrive before this one.
+        if (result.status !== ToolStatus.Started) void sendResultWhenFree(call.name, result);
         return;
       }
-      if (isNeeded()) {
-        connection.gemini?.sendToolResult(call, result);
-        return;
-      }
-      const saveOutcome = Object.values(SaveOutcome).find((outcome) => outcome === result.status);
-      if (saveOutcome) this.sendSaveOutcome(sessionId, saveOutcome);
+      if (isNeeded()) connection.gemini?.sendToolResult(call, result);
     };
 
     return {
