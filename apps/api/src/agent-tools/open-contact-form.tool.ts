@@ -1,31 +1,57 @@
 import { Injectable } from '@nestjs/common';
-import { CrmService } from '../crm/crm.service';
-import { type AgentTool, ToolName, ToolStatus } from './agent-tool';
+import { OnEvent } from '@nestjs/event-emitter';
+import { CrmService, type FormField } from '../crm/crm.service';
+import { SessionEndedEvent } from '../scenario/session-ended.event';
+import { type AgentTool, type Announce, ToolName, ToolStatus } from './agent-tool';
+import { ExplainedSessionsRepository } from './explained-sessions.repository';
 
-const NEXT_STEP = `If the user has already given any details, call ${ToolName.FillFields} with them now, before you reply.`;
+const ANNOUNCE_CONTACTS =
+  'Say in one short sentence that you are going to open Contacts in the menu on the left, then stop.';
+const ANNOUNCE_CREATE_CONTACT =
+  'The contacts page is open now. Say in one short sentence that you are going to click Create Contact at the top right, then stop.';
+const FILL_FIRST = `If the user has given any details that are not in the form yet, call ${ToolName.FillFields} with them now, before you reply.`;
+const OPTIONAL_EXAMPLES = ['Email', 'Phone'];
 
 @Injectable()
 export class OpenContactFormTool implements AgentTool {
   readonly definition = {
     name: ToolName.OpenContactForm,
     description:
-      'Opens the form for a new contact in the CRM, checks that it is on the screen and returns its fields. Keeps the form if it is already open.',
+      'Opens the form for a new contact in the CRM, checks that it is on the screen and returns its fields. Keeps the form if it is already open. It may first return "say_first". Then nothing has been done yet, and the result comes later in a message.',
   };
 
-  constructor(private readonly crmService: CrmService) {}
+  constructor(
+    private readonly crmService: CrmService,
+    private readonly explainedSessionsRepository: ExplainedSessionsRepository,
+  ) {}
 
-  async run(sessionId: string) {
+  async run(sessionId: string, _args: Record<string, unknown>, announce: Announce) {
     const openFormFields = await this.crmService.readContactForm(sessionId);
-    const fields = openFormFields ?? (await this.openForm(sessionId));
-    return {
-      status: openFormFields ? ToolStatus.AlreadyOpen : ToolStatus.Opened,
-      fields: fields.map(({ label, isRequired }) => ({ label, isRequired })),
-      nextStep: NEXT_STEP,
-    };
+    if (openFormFields) return this.createResult(ToolStatus.AlreadyOpen, openFormFields, FILL_FIRST);
+
+    const isExplained = this.explainedSessionsRepository.has(sessionId);
+    if (!isExplained) await announce(ANNOUNCE_CONTACTS);
+    await this.crmService.openContacts(sessionId);
+    if (!isExplained) await announce(ANNOUNCE_CREATE_CONTACT);
+    const fields = await this.crmService.openContactForm(sessionId);
+    this.explainedSessionsRepository.add(sessionId);
+    return this.createResult(ToolStatus.Opened, fields, `${FILL_FIRST} Otherwise, ${this.describeForm(fields)}`);
   }
 
-  private async openForm(sessionId: string) {
-    await this.crmService.openContacts(sessionId);
-    return this.crmService.openContactForm(sessionId);
+  @OnEvent(SessionEndedEvent.eventName)
+  forgetExplanation({ sessionId }: SessionEndedEvent) {
+    this.explainedSessionsRepository.remove(sessionId);
+  }
+
+  private createResult(status: string, fields: FormField[], nextStep: string) {
+    return { status, fields: fields.map(({ label, isRequired }) => ({ label, isRequired })), nextStep };
+  }
+
+  private describeForm(fields: FormField[]): string {
+    const required = fields.filter(({ isRequired }) => isRequired).map(({ label }) => label);
+    const optional = fields
+      .filter(({ label, isRequired }) => !isRequired && OPTIONAL_EXAMPLES.includes(label))
+      .map(({ label }) => label);
+    return `say that the form is open. Required: ${required.join(', ') || 'none'}. Examples of optional fields: ${optional.join(', ') || 'none'}. Say which are required and which are optional, then ask for the details.`;
   }
 }

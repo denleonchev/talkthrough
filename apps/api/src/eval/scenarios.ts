@@ -36,14 +36,15 @@ export const SCENARIOS: Scenario[] = [
     check: ({ toolCalls, form, replies }) => {
       expect(toolCalls.map(({ name }) => name)).toEqual([ToolName.OpenContactForm, ToolName.FillFields]);
       expect(form).toMatchObject({ 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
-      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/John/);
+      expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Contacts.*Create Contact.*John/s);
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Carter/);
     },
   },
   {
     name: 'fills in all the details, reads the form, reads it back again after a correction and saves once after a yes',
     phrases: [OPEN_FORM, ALL_DETAILS, READ_FORM, SAVE, CORRECTION, CONFIRMATION, SAVE_QUESTION],
-    check: ({ toolCalls, form, savedContacts }) => {
+    check: ({ toolCalls, form, savedContacts, replies }) => {
+      expect(replies[OPEN_FORM]).toMatch(/Contacts.*Create Contact.*Last Name/is);
       const fills = getFills(toolCalls);
       expect(fills).toHaveLength(2);
       expect(fills[0]).toContainEqual({ label: 'First Name', value: 'John' });
