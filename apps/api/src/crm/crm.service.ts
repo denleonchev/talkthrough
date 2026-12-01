@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { showFrame } from './action-frame';
-import { getFieldStrategy } from './field-strategies';
+import { getFieldStrategy, type SelectizeElement } from './field-strategies';
+import { getFieldsToSave } from './fields-to-save';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
 const STEP_TIMEOUT_MS = 20_000;
@@ -25,6 +26,12 @@ const FORM_CELL = '.cell[data-name]';
 // "Select" fields link to other records.
 const CONTROL =
   ':is(input[type="text"], input[type="email"], textarea):not(.selectize-input input, [placeholder="Select"]):visible';
+const SELECT = 'select.selectized:is([data-name], [data-property-type="type"])';
+// These fields have no label of their own on the form. The keys are field ids.
+const MISSING_LABELS: Partial<Record<string, string>> = {
+  'name.salutationName': 'Salutation',
+  'phoneNumber.type': 'Phone Type',
+};
 // EspoCRM marks the whole Name group as required, but Save requires only the last name.
 const REQUIRED_IN_GROUP = 'lastName';
 
@@ -49,6 +56,8 @@ export interface FormField {
   label: string;
   value: string;
   isRequired: boolean;
+  /** Only for lists. An empty value clears the field and is not an option. */
+  options?: string[];
 }
 
 @Injectable()
@@ -100,9 +109,10 @@ export class CrmService {
     return this.run(sessionId, 'Filling a field', async (page, timeLeft) => {
       const control = this.getControl(page, fieldId);
       const strategy = getFieldStrategy(fieldId);
-      await control.scrollIntoViewIfNeeded(timeLeft());
+      const visibleElement = strategy.getVisibleElement(control);
+      await visibleElement.scrollIntoViewIfNeeded(timeLeft());
       await strategy.enter(control, value, timeLeft);
-      await this.tryToShowFrame(control, FRAME_AFTER_FILL_MS);
+      await this.tryToShowFrame(visibleElement, FRAME_AFTER_FILL_MS);
       return strategy.parseFormText(await control.inputValue(timeLeft()));
     });
   }
@@ -216,12 +226,10 @@ export class CrmService {
     fields: FormField[],
     timeLeft: () => { timeout: number },
   ): Promise<PageAfterSave> {
-    const expectedValues = fields
-      .filter(({ value }) => value.trim())
-      .map(({ id, value }) => ({
-        cellName: id.split('.')[0]!,
-        value: getFieldStrategy(id).formatForSavedPage(value),
-      }));
+    const expectedValues = getFieldsToSave(fields).map(({ id, value }) => ({
+      cellName: id.split('.')[0]!,
+      value: getFieldStrategy(id).formatForSavedPage(value),
+    }));
     const result = await page.waitForFunction(
       ({ expectedValues, savedContactHash, newError, PageAfterSave }) => {
         const getWords = (text: string) => text.split(/[\s,]+/).filter(Boolean);
@@ -250,7 +258,9 @@ export class CrmService {
   private getControl(page: Page, fieldId: string): Locator {
     const [cellName, controlName] = fieldId.split('.');
     const cell = page.locator(`.cell[data-name="${cellName}"]`);
-    return cell.locator(controlName ? `[data-name="${controlName}"]` : CONTROL);
+    return cell.locator(
+      controlName ? `:is([data-name="${controlName}"], [data-property-type="${controlName}"])` : CONTROL,
+    );
   }
 
   private getCreateLink(page: Page): Locator {
@@ -266,22 +276,29 @@ export class CrmService {
   }
 
   private async readFields(page: Page): Promise<FormField[]> {
-    const fields = await page.locator(`${FORM_CELL} ${CONTROL}`).evaluateAll((elements, requiredInGroup) => {
-      const controls = elements as (HTMLInputElement | HTMLTextAreaElement)[];
+    const controls = page.locator(`${FORM_CELL} ${CONTROL}, ${FORM_CELL} ${SELECT}`);
+    const fields = await controls.evaluateAll((elements, requiredInGroup) => {
+      const controls = elements as (HTMLInputElement | HTMLTextAreaElement | SelectizeElement)[];
       return controls.map((control) => {
         const cell = control.closest<HTMLElement>('.cell')!;
-        const controlName = control.dataset.name;
-        const isOnlyControl = controls.filter((other) => cell.contains(other)).length === 1;
+        const controlName = control.dataset.name ?? control.dataset.propertyType;
+        const textControls = controls.filter((other) => cell.contains(other) && !('selectize' in other));
+        const isOnlyTextControl = textControls.length === 1 && textControls[0] === control;
         const cellLabel = cell.querySelector('.control-label')?.textContent?.replace('*', '').trim() ?? '';
         return {
-          id: isOnlyControl || !controlName ? cell.dataset.name! : `${cell.dataset.name}.${controlName}`,
-          label: control.placeholder || cellLabel,
+          id: isOnlyTextControl || !controlName ? cell.dataset.name! : `${cell.dataset.name}.${controlName}`,
+          label: ('placeholder' in control && control.placeholder) || cellLabel,
           value: control.value,
-          isRequired: !!cell.querySelector('.required-sign') && (isOnlyControl || controlName === requiredInGroup),
+          isRequired: !!cell.querySelector('.required-sign') && (isOnlyTextControl || controlName === requiredInGroup),
+          ...('selectize' in control && { options: Object.keys(control.selectize.options).filter(Boolean) }),
         };
       });
     }, REQUIRED_IN_GROUP);
-    return fields.map((field) => ({ ...field, value: getFieldStrategy(field.id).parseFormText(field.value) }));
+    return fields.map((field) => ({
+      ...field,
+      label: MISSING_LABELS[field.id] ?? field.label,
+      value: getFieldStrategy(field.id).parseFormText(field.value),
+    }));
   }
 
   private async run<Result>(

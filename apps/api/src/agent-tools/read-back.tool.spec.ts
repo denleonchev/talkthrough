@@ -26,6 +26,20 @@ it('returns the filled values from the screen for the user to confirm', async ()
   });
 });
 
+it.each([
+  ['', []],
+  ['230815', ['Phone Type', 'Phone']],
+])('returns the phone type only with a phone number (%j)', async (phone, expectedLabels) => {
+  readContactForm.mockResolvedValueOnce([
+    { id: 'phoneNumber.type', label: 'Phone Type', value: 'Office', isRequired: false },
+    { id: 'phoneNumber', label: 'Phone', value: phone, isRequired: false },
+  ]);
+
+  const { values } = (await tool.run('a')) as { values: { label: string }[] };
+
+  expect(values.map(({ label }) => label)).toEqual(expectedLabels);
+});
+
 it.each(['', ' '])('does not ask for a confirmation when a required field is %j', async (lastName) => {
   showForm(lastName);
 

@@ -55,11 +55,11 @@ Open http://localhost:5173. The other settings are in [.env.example](.env.exampl
 ## Tests
 
 - `npm test` runs the tests. They need Chromium but not Gemini or the real CRM.
-- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values, saved contacts and parts of some replies, such as the sentences before clicks. It doesn't check interruptions. It runs in CI when a pull request into `main` changes the agent, and its results can vary.
+- `npm run eval -w apps/api` sends recorded speech to the real Gemini, with a fake CRM. It checks tool calls, form values, saved contacts and parts of some replies, such as the sentences before clicks. It doesn't check interruptions. It runs in CI when a pull request into `main` changes the agent, and its results can vary, so each scenario must pass 2 of 3 runs. Calling `save` without a yes, saving twice, or guessing an email, birthday or salutation fails the eval even once.
 
 ## Limitations
 
-- One workflow, in English. Fields that link to other records aren't supported.
+- One workflow, in English. Fields that link to other records and additional emails or phone numbers aren't supported.
 - Before opening the first form and before every save, the agent says what it will click. It fills in fields first and talks about them afterwards. If you speak at the very end of the sentence before Save, the contact can still be saved.
 - Speech can be misheard, so check the details on the CRM screen before saying yes. The model can also take another answer for a yes.
 - The model makes mistakes sometimes. In one eval run, the agent didn't reply, and we don't know why. Gemini sometimes adds unrelated text to a reply.
