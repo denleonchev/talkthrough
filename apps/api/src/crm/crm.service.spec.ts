@@ -110,7 +110,8 @@ const contactPage = `<body>
       '<input type="text" data-name="lastName" placeholder="Last Name">') +
     cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
     cell('emailAddress', label('Email') + '<input type="email">') +
-    cell('birthday', label('Birthday') + '<input type="text">') +
+    cell('birthday', label('Birthday') +
+      '<input type="text" onkeyup="this.typed = this.value" onblur="this.value = this.typed || \\'\\'">') +
     cell('hiddenField', label('Hidden') + '<input type="text" style="display: none">') +
     cell('description', label('Description') + '<textarea onblur="this.value = this.value.slice(0, 12)"></textarea>');
   onhashchange = () => setTimeout(() => {
@@ -243,6 +244,20 @@ describe('filling in the contact form', () => {
       hiddenField: [''],
       description: ['Longer than '],
     });
+  });
+
+  it('types, changes and clears a date that the form would clear if it were pasted', async () => {
+    await openContactForm();
+    const birthday = page.locator('.cell[data-name="birthday"] input');
+    await birthday.fill('14/05/1990');
+    await birthday.blur();
+    expect(await birthday.inputValue()).toBe('');
+
+    expect(await crmService.fillField('a', 'birthday', '1990-05-14')).toBe('1990-05-14');
+    expect(await birthday.inputValue()).toBe('14/05/1990');
+    expect(await crmService.fillField('a', 'birthday', '1991-04-05')).toBe('1991-04-05');
+    expect(await birthday.inputValue()).toBe('05/04/1991');
+    expect(await crmService.fillField('a', 'birthday', '')).toBe('');
   });
 
   it('fills the right field when the form has changed since it was read', async () => {

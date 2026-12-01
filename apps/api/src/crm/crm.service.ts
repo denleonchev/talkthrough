@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { showFrame } from './action-frame';
+import { getFieldStrategy } from './field-strategies';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
 const STEP_TIMEOUT_MS = 20_000;
@@ -98,11 +99,11 @@ export class CrmService {
   async fillField(sessionId: string, fieldId: string, value: string): Promise<string> {
     return this.run(sessionId, 'Filling a field', async (page, timeLeft) => {
       const control = this.getControl(page, fieldId);
+      const strategy = getFieldStrategy(fieldId);
       await control.scrollIntoViewIfNeeded(timeLeft());
-      await control.fill(value, timeLeft());
-      await control.blur(timeLeft());
+      await strategy.enter(control, value, timeLeft);
       await this.tryToShowFrame(control, FRAME_AFTER_FILL_MS);
-      return control.inputValue(timeLeft());
+      return strategy.parseFormText(await control.inputValue(timeLeft()));
     });
   }
 
@@ -217,7 +218,10 @@ export class CrmService {
   ): Promise<PageAfterSave> {
     const expectedValues = fields
       .filter(({ value }) => value.trim())
-      .map(({ id, value }) => ({ cellName: id.split('.')[0]!, value }));
+      .map(({ id, value }) => ({
+        cellName: id.split('.')[0]!,
+        value: getFieldStrategy(id).formatForSavedPage(value),
+      }));
     const result = await page.waitForFunction(
       ({ expectedValues, savedContactHash, newError, PageAfterSave }) => {
         const getWords = (text: string) => text.split(/[\s,]+/).filter(Boolean);
@@ -261,8 +265,8 @@ export class CrmService {
     return new URL(page.url()).hash === CONTACT_FORM_HASH && (await this.getLastName(page).isVisible());
   }
 
-  private readFields(page: Page): Promise<FormField[]> {
-    return page.locator(`${FORM_CELL} ${CONTROL}`).evaluateAll((elements, requiredInGroup) => {
+  private async readFields(page: Page): Promise<FormField[]> {
+    const fields = await page.locator(`${FORM_CELL} ${CONTROL}`).evaluateAll((elements, requiredInGroup) => {
       const controls = elements as (HTMLInputElement | HTMLTextAreaElement)[];
       return controls.map((control) => {
         const cell = control.closest<HTMLElement>('.cell')!;
@@ -277,6 +281,7 @@ export class CrmService {
         };
       });
     }, REQUIRED_IN_GROUP);
+    return fields.map((field) => ({ ...field, value: getFieldStrategy(field.id).parseFormText(field.value) }));
   }
 
   private async run<Result>(
