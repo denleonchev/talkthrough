@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CrmService } from '../crm/crm.service';
 import { FillFieldsTool } from './fill-fields.tool';
 
@@ -95,6 +95,35 @@ describe('FillFieldsTool', () => {
 
     expect(results[0]).toMatchObject({ status: 'filled', valueOnScreen: value });
     expect('askUser' in results[0]!).toBe(asks);
+  });
+
+  describe('birthday', () => {
+    const fillBirthday = async (value: string) => {
+      readContactForm.mockResolvedValueOnce([{ id: 'birthday', label: 'Birthday', value: '', isRequired: false }]);
+      return tool.run('a', { fields: [{ label: 'Birthday', value }] });
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ now: new Date('2026-12-01T12:00:00Z') });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each(['1990-05-14', '2000-02-29', '2026-12-01', ''])('accepts %j', async (value) => {
+      expect(await fillBirthday(value)).toMatchObject({ results: [{ status: 'filled', valueOnScreen: value }] });
+    });
+
+    it.each(['1990-02-31', '1999-02-29', '1990-13-01', '2026-12-02', '0000-05-14', '05-14', '14/05/1990', 'May 14, 1990'])(
+      'refuses %j and asks the user',
+      async (value) => {
+        expect(await fillBirthday(value)).toMatchObject({
+          results: [{ status: 'invalid', problem: expect.stringContaining('Ask the user') }],
+        });
+        expect(fillField).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it('fills nothing when the form is closed', async () => {

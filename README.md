@@ -59,7 +59,7 @@ Open http://localhost:5173. The other settings are in [.env.example](.env.exampl
 
 ## Limitations
 
-- One workflow, in English. Birthday and fields that link to other records aren't supported.
+- One workflow, in English. Fields that link to other records aren't supported.
 - The agent explains each step after it, not during it. In our prototype, Gemini cut off speech that started before a tool call.
 - Speech can be misheard, so check the details on the CRM screen before saying yes. The model can also take another answer for a yes.
 - The model makes mistakes sometimes. In one eval run, the agent didn't reply, and we don't know why.

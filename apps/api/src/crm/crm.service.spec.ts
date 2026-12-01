@@ -129,6 +129,7 @@ it('opens the contact form and reads its visible fields, but not the ones that l
     { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
     { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
     { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+    { id: 'birthday', label: 'Birthday', value: '', isRequired: false },
     { id: 'description', label: 'Description', value: '', isRequired: false },
   ]);
 });
@@ -255,6 +256,9 @@ describe('filling in the contact form', () => {
 
     expect(await crmService.fillField('a', 'birthday', '1990-05-14')).toBe('1990-05-14');
     expect(await birthday.inputValue()).toBe('14/05/1990');
+    expect(await crmService.readContactForm('a')).toContainEqual(
+      expect.objectContaining({ id: 'birthday', value: '1990-05-14' }),
+    );
     expect(await crmService.fillField('a', 'birthday', '1991-04-05')).toBe('1991-04-05');
     expect(await birthday.inputValue()).toBe('05/04/1991');
     expect(await crmService.fillField('a', 'birthday', '')).toBe('');
@@ -304,13 +308,15 @@ const savePage = `<body><main></main></body><script>
     const saved = await response.json();
     location.hash = '#Contact/view/1';
     setTimeout(() => {
-      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile');
+      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile') +
+        cell('birthday', saved.birthday === '14/05/1990' ? '14 May, 1990' : 'None');
     }, 300);
   };
   main.innerHTML =
     cell('name', '<input name="firstName" data-name="firstName" type="text" placeholder="First Name">' +
       '<input name="lastName" data-name="lastName" type="text" placeholder="Last Name">') +
     cell('phoneNumber', '<input name="phone" type="text">') +
+    cell('birthday', '<input name="birthday" type="text">') +
     '<button onclick="save()">Save</button>';
 </script>`;
 
@@ -339,6 +345,7 @@ describe('saving the contact', () => {
     await crmService.fillField('a', 'name.firstName', 'Ivan');
     await crmService.fillField('a', 'name.lastName', 'Petrenko');
     await crmService.fillField('a', 'phoneNumber', '230815');
+    await crmService.fillField('a', 'birthday', '1990-05-14');
   });
 
   it('is saved when the contact page shows the values from the form', async () => {

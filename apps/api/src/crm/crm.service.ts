@@ -21,7 +21,7 @@ const CREATE_CONTACT_PATH = '/api/v1/Contact';
 const ERROR_NOTIFICATION = '#notification.alert-danger';
 const CANCEL_DUPLICATE = '[id^="duplicate-modal-container"] button[data-name="cancel"]';
 const HTTP_CONFLICT = 409;
-const FORM_CELL = '.cell[data-name]:not([data-name="birthday"])'; // The birthday field clears typed text.
+const FORM_CELL = '.cell[data-name]';
 // "Select" fields link to other records.
 const CONTROL =
   ':is(input[type="text"], input[type="email"], textarea):not(.selectize-input input, [placeholder="Select"]):visible';

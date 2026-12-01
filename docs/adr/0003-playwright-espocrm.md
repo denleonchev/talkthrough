@@ -10,4 +10,4 @@
 
 **Why:** reading the screen needs no model call. EspoCRM doesn't link labels to inputs, so `getByLabel` misses them. The sandbox separates public pages from our API keys.
 
-**Limit:** the code depends on EspoCRM's markup and its `DD/MM/YYYY` dates. If the demo changes that format, the day and month can be swapped unnoticed. Birthday and fields that link to other records aren't supported. Frames and pauses delay the reply. Demo data is public.
+**Limit:** the code depends on EspoCRM's markup and its `DD/MM/YYYY` dates. If the demo changes that format, the day and month can be swapped unnoticed. Fields that link to other records aren't supported. Frames and pauses delay the reply. Demo data is public.
