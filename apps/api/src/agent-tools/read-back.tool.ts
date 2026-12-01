@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { CrmService } from '../crm/crm.service';
+import { getFieldsToSave } from '../crm/fields-to-save';
 import { type AgentTool, ToolName, ToolStatus } from './agent-tool';
 
 @Injectable()
@@ -22,7 +23,7 @@ export class ReadBackTool implements AgentTool {
     }
     return {
       status: ToolStatus.NeedsConfirmation,
-      values: fields.filter(({ value }) => value.trim()).map(({ label, value }) => ({ label, value })),
+      values: getFieldsToSave(fields).map(({ label, value }) => ({ label, value })),
     };
   }
 }

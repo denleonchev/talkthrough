@@ -103,14 +103,16 @@ const contactPage = `<body>
   const label = (text, required) =>
     '<label class="control-label">' + text + (required ? ' <span class="required-sign">*</span>' : '') + '</label>';
   const cell = (name, content) => '<div class="cell" data-name="' + name + '">' + content + '</div>';
-  const salutations = ['', 'Mr.', 'Ms.'];
+  const lists = { name: ['', 'Mr.', 'Ms.'], phoneNumber: ['Mobile', 'Office'] };
+  const getCell = (element) => element.closest('.cell');
   const openList = (input) => {
-    input.insertAdjacentHTML('afterend', '<div class="selectize-dropdown">' + salutations.map((value) =>
+    const options = lists[getCell(input).dataset.name];
+    input.insertAdjacentHTML('afterend', '<div class="selectize-dropdown">' + options.map((value) =>
       '<div class="option" data-value="' + value + '" onclick="choose(this)">' + (value || '&nbsp;') + '</div>').join('') + '</div>');
   };
   const choose = (option) => {
     const { value } = option.dataset;
-    document.querySelector('select').innerHTML = '<option value="' + value + '" selected>' + value + '</option>';
+    getCell(option).querySelector('select').innerHTML = '<option value="' + value + '" selected>' + value + '</option>';
     option.parentElement.remove();
   };
   const form = () =>
@@ -121,6 +123,10 @@ const contactPage = `<body>
       '<input type="text" data-name="lastName" placeholder="Last Name">') +
     cell('accounts', label('Accounts') + '<input type="text" placeholder="Select">') +
     cell('emailAddress', label('Email') + '<input type="email">') +
+    cell('phoneNumber', label('Phone', true) +
+      '<select class="selectized" data-property-type="type" style="display: none"><option>Mobile</option></select>' +
+      '<div><div class="selectize-input" onclick="openList(this)"><input type="text"></div></div>' +
+      '<input type="text"><button data-property-type="optOut"></button>') +
     cell('birthday', label('Birthday') +
       '<input type="text" onkeyup="this.typed = this.value" onblur="this.value = this.typed || \\'\\'">') +
     cell('hiddenField', label('Hidden') + '<input type="text" style="display: none">') +
@@ -128,8 +134,10 @@ const contactPage = `<body>
   onhashchange = () => setTimeout(() => {
     const isForm = location.hash === '#Contact/create';
     document.querySelector('main').innerHTML = isForm ? form() : '<a href="#Contact/create">Create Contact</a>';
-    if (isForm) document.querySelector('select').selectize =
-      { options: Object.fromEntries(salutations.map((value) => [value, {}])) };
+    for (const select of document.querySelectorAll('select')) {
+      const options = lists[getCell(select).dataset.name];
+      select.selectize = { options: Object.fromEntries(options.map((value) => [value, {}])) };
+    }
   }, 200);
 </script>`;
 
@@ -143,6 +151,8 @@ it('opens the contact form and reads its visible fields, but not the ones that l
     { id: 'name.firstName', label: 'First Name', value: '', isRequired: false },
     { id: 'name.lastName', label: 'Last Name', value: '', isRequired: true },
     { id: 'emailAddress', label: 'Email', value: '', isRequired: false },
+    { id: 'phoneNumber.type', label: 'Phone Type', value: 'Mobile', isRequired: false, options: ['Mobile', 'Office'] },
+    { id: 'phoneNumber', label: 'Phone', value: '', isRequired: true },
     { id: 'birthday', label: 'Birthday', value: '', isRequired: false },
     { id: 'description', label: 'Description', value: '', isRequired: false },
   ]);
@@ -255,6 +265,7 @@ describe('filling in the contact form', () => {
       name: ['', 'Peter', 'Petrenko'],
       accounts: [''],
       emailAddress: ['ivan@ukr.net'],
+      phoneNumber: ['', ''],
       birthday: [''],
       hiddenField: [''],
       description: ['Longer than '],
@@ -289,10 +300,25 @@ describe('filling in the contact form', () => {
     }
     expect(await crmService.fillField('a', 'name.salutationName', 'Prof."]')).toBe('Ms.');
     expect(await page.locator('.selectize-dropdown').count()).toBe(0);
-    expect(await page.locator('.selectize-input').evaluate((input) => getComputedStyle(input).outlineColor)).toBe(
+    expect(await page.locator('.selectize-input').first().evaluate((input) => getComputedStyle(input).outlineColor)).toBe(
       'rgb(245, 158, 11)',
     );
     expect(await crmService.fillField('a', 'name.salutationName', '')).toBe('');
+  });
+
+  it('fills the phone and its type separately', async () => {
+    await openContactForm();
+
+    expect(await crmService.fillField('a', 'phoneNumber.type', 'Office')).toBe('Office');
+    expect(await crmService.fillField('a', 'phoneNumber', '230815')).toBe('230815');
+    expect(await crmService.fillField('a', 'phoneNumber.type', '')).toBe('Office');
+    expect(await crmService.readContactForm('a')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'name.salutationName', value: '' }),
+        expect.objectContaining({ id: 'phoneNumber.type', value: 'Office' }),
+        expect.objectContaining({ id: 'phoneNumber', value: '230815' }),
+      ]),
+    );
   });
 
   it('fills the right field when the form has changed since it was read', async () => {
@@ -339,16 +365,18 @@ const savePage = `<body><main></main></body><script>
     const saved = await response.json();
     location.hash = '#Contact/view/1';
     setTimeout(() => {
-      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone + ' Mobile') +
+      main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone ? saved.phone + ' Mobile' : 'None') +
         cell('birthday', saved.birthday === '14/05/1990' ? '14 May, 1990' : 'None');
     }, 300);
   };
   main.innerHTML =
     cell('name', '<input name="firstName" data-name="firstName" type="text" placeholder="First Name">' +
       '<input name="lastName" data-name="lastName" type="text" placeholder="Last Name">') +
-    cell('phoneNumber', '<input name="phone" type="text">') +
+    cell('phoneNumber', '<select class="selectized" data-property-type="type" style="display: none">' +
+      '<option>Mobile</option></select><input name="phone" type="text">') +
     cell('birthday', '<input name="birthday" type="text">') +
     '<button onclick="save()">Save</button>';
+  document.querySelector('select').selectize = { options: { Mobile: {}, Office: {} } };
 </script>`;
 
 describe('saving the contact', () => {
@@ -382,6 +410,19 @@ describe('saving the contact', () => {
   it('is saved when the contact page shows the values from the form', async () => {
     expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
     expect(await page.locator('.cell[data-name="name"]').innerText()).toBe('Ivan Petrenko');
+    expect(saveRequests).toBe(1);
+  });
+
+  it('is saved without a phone number, although the phone type has a value', async () => {
+    await crmService.fillField('a', 'phoneNumber', '');
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+  });
+
+  it('is unclear when the contact page shows another phone type', async () => {
+    await page.evaluate("document.querySelector('select').innerHTML = '<option>Office</option>'");
+
+    expect(await crmService.saveContact('a', 2 * SHORT_TIMEOUT_MS)).toBe(SaveOutcome.Unclear);
     expect(saveRequests).toBe(1);
   });
 

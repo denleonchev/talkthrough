@@ -98,11 +98,13 @@ export class SelectStrategy implements FieldStrategy {
 }
 
 const TEXT_INPUT_STRATEGY = new TextInputStrategy();
+const SELECT_STRATEGY = new SelectStrategy();
 
 // The keys are field ids. Other fields are text.
 const FIELD_STRATEGIES: Partial<Record<string, FieldStrategy>> = {
   birthday: new DateInputStrategy(),
-  'name.salutationName': new SelectStrategy(),
+  'name.salutationName': SELECT_STRATEGY,
+  'phoneNumber.type': SELECT_STRATEGY,
 };
 
 export function getFieldStrategy(fieldId: string): FieldStrategy {

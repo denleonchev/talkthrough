@@ -21,13 +21,18 @@ const CHUNK_MS = 40;
 const REPLY_TIMEOUT_MS = 20_000;
 const SILENCE_AFTER_REPLY_MS = 2_000;
 const SAVE_MS = 1_000;
-const SALUTATION = 'Salutation';
-const SALUTATION_OPTIONS = ['Mr.', 'Ms.', 'Mrs.', 'Dr.'];
+const DEFAULT_PHONE_TYPE = 'Mobile';
+// The keys are labels. An empty option clears the field.
+const LIST_OPTIONS: Partial<Record<string, string[]>> = {
+  Salutation: ['', 'Mr.', 'Ms.', 'Mrs.', 'Dr.'],
+  'Phone Type': [DEFAULT_PHONE_TYPE, 'Office', 'Home', 'Fax', 'Other'],
+};
 const LABELS: Record<string, string> = {
-  'name.salutationName': SALUTATION,
+  'name.salutationName': 'Salutation',
   'name.firstName': 'First Name',
   'name.lastName': 'Last Name',
   emailAddress: 'Email',
+  'phoneNumber.type': 'Phone Type',
   phoneNumber: 'Phone',
   'address.addressCity': 'City',
   birthday: 'Birthday',
@@ -58,7 +63,10 @@ export interface ConversationResult {
 }
 
 class FakeCrm {
-  readonly form: Record<string, string> = Object.fromEntries(Object.values(LABELS).map((label) => [label, '']));
+  readonly form: Record<string, string> = {
+    ...Object.fromEntries(Object.values(LABELS).map((label) => [label, ''])),
+    'Phone Type': DEFAULT_PHONE_TYPE,
+  };
   readonly filledValues: FilledValue[] = [];
   readonly savedContacts: Record<string, string>[] = [];
   private isOpen = false;
@@ -78,7 +86,7 @@ class FakeCrm {
 
   async fillField(_: string, fieldId: string, value: string) {
     const label = LABELS[fieldId]!;
-    const canFill = label !== SALUTATION || ['', ...SALUTATION_OPTIONS].includes(value);
+    const canFill = LIST_OPTIONS[label]?.includes(value) ?? true;
     if (canFill) {
       this.form[label] = value;
       this.filledValues.push({ phrase: this.getCurrentPhrase(), label, value });
@@ -99,7 +107,7 @@ class FakeCrm {
       label,
       value: this.form[label]!,
       isRequired: label === 'Last Name',
-      ...(label === SALUTATION && { options: SALUTATION_OPTIONS }),
+      options: LIST_OPTIONS[label]?.filter(Boolean),
     }));
   }
 }

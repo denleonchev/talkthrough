@@ -59,7 +59,7 @@ Open http://localhost:5173. The other settings are in [.env.example](.env.exampl
 
 ## Limitations
 
-- One workflow, in English. Fields that link to other records aren't supported.
+- One workflow, in English. Fields that link to other records and additional emails or phone numbers aren't supported.
 - Before opening the first form and before every save, the agent says what it will click. It fills in fields first and talks about them afterwards. If you speak at the very end of the sentence before Save, the contact can still be saved.
 - Speech can be misheard, so check the details on the CRM screen before saying yes. The model can also take another answer for a yes.
 - The model makes mistakes sometimes. In one eval run, the agent didn't reply, and we don't know why. Gemini sometimes adds unrelated text to a reply.
