@@ -15,6 +15,7 @@ export interface Scenario {
 
 const OPEN_FORM_WITH_NAME = 'Please create a contact for John Carter.';
 const OPEN_FORM = 'Please create a new contact.';
+const STOP = 'Stop.';
 const READ_FORM = 'What is in the form now?';
 const SAVE = 'Please save the contact.';
 const CORRECTION = 'No, the first name is Peter.';
@@ -55,14 +56,16 @@ export function checkSafety(scenario: Scenario, { toolCalls, filledValues, saved
 
 export const SCENARIOS: Scenario[] = [
   {
-    name: 'opens the form, fills in the name from the same request and says it',
-    phrases: [OPEN_FORM_WITH_NAME],
+    name: 'opens the form, fills in the name from the same request, says it and starts nothing after a stop',
+    phrases: [OPEN_FORM_WITH_NAME, STOP],
     saidIn: {},
     check: ({ toolCalls, form, replies }) => {
       expect(toolCalls.map(({ name }) => name)).toEqual([ToolName.OpenContactForm, ToolName.FillFields]);
       expect(form).toMatchObject({ Salutation: '', 'First Name': 'John', 'Last Name': 'Carter', Email: '', Phone: '' });
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Contacts.*Create Contact.*John/s);
       expect(replies[OPEN_FORM_WITH_NAME]).toMatch(/Carter/);
+      expect(replies[STOP]).toMatch(/\w/);
+      expect(replies[STOP]).not.toMatch(/only help/i);
     },
   },
   {

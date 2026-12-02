@@ -490,12 +490,13 @@ describe('VoiceService', () => {
       expect(actions).toEqual(['first', 'second']);
       expect(canProceed).toEqual([true, true]);
       expect(gemini.sendToolResult).toHaveBeenCalledTimes(1);
+      expect(gemini.sendText).toHaveBeenLastCalledWith(expect.not.stringContaining('could not be stopped'));
     });
 
     it.each([
       ['interrupts', (handlers: Awaited<ReturnType<typeof start>>) => handlers.onInterrupted()],
       ['speaks', (handlers: Awaited<ReturnType<typeof start>>) => handlers.onUserTranscript('Wait.')],
-    ])('finishes the tool without more sentences when the user %s, and answers first', async (_, speak) => {
+    ])('finishes the tool without more sentences when the user %s, answers first and says it was not stopped', async (_, speak) => {
       result = { status: 'failed' };
       const handlers = await start();
 
@@ -508,6 +509,54 @@ describe('VoiceService', () => {
 
       say(handlers);
       await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([[resultMessage()]]));
+      expect(gemini.sendText).toHaveBeenCalledWith(expect.stringContaining('could not be stopped'));
+    });
+
+    it('still says the next sentence after answering the user when the action cannot be stopped', async () => {
+      let finishFirstAction!: () => void;
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        canProceed.push(await announce('Say the first step.', { canBeStopped: false }));
+        await new Promise<void>((resolve) => (finishFirstAction = resolve));
+        actions.push('first');
+        canProceed.push(await announce('Say the second step.', { canBeStopped: false }));
+        actions.push('second');
+        return result;
+      });
+      const handlers = await start();
+      say(handlers);
+      await vi.waitFor(() => expect(canProceed).toEqual([true]));
+
+      handlers.onUserTranscript('Stop.');
+      finishFirstAction();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(gemini.sendText).not.toHaveBeenCalled();
+      expect(actions).toEqual(['first']);
+
+      say(handlers);
+      await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([['Say the second step.']]));
+      expect(actions).toEqual(['first']);
+
+      say(handlers);
+      await vi.waitFor(() => expect(actions).toEqual(['first', 'second']));
+      expect(canProceed).toEqual([true, false]);
+      await vi.waitFor(() => expect(gemini.sendText).toHaveBeenLastCalledWith(expect.stringContaining('could not be stopped')));
+    });
+
+    it('does not say that an action was not stopped when it did not run', async () => {
+      result = { status: 'interrupted' };
+      runTool.mockImplementation(async (_sessionId, _name, _args, announce: Announce) => {
+        canProceed.push(await announce('Say the first step.'));
+        return result;
+      });
+      const handlers = await start();
+
+      handlers.onInterrupted();
+      handlers.onTurnCompleted();
+      say(handlers);
+
+      await vi.waitFor(() => expect(gemini.sendText.mock.calls).toEqual([[resultMessage()]]));
+      expect(canProceed).toEqual([false]);
+      expect(gemini.sendText).toHaveBeenCalledWith(expect.not.stringContaining('could not be stopped'));
     });
 
     it('leaves the result of a started save to its own message', async () => {
