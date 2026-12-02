@@ -3,6 +3,7 @@ import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import type { ChatMessage } from '@talkthrough/shared';
 import { vi } from 'vitest';
+import { ToolName } from '../agent-tools/agent-tool';
 import { AgentToolsService } from '../agent-tools/agent-tools.service';
 import { AgentService } from '../agent/agent.service';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
@@ -21,6 +22,8 @@ const CHUNK_MS = 40;
 const REPLY_TIMEOUT_MS = 20_000;
 const SILENCE_AFTER_REPLY_MS = 2_000;
 const SAVE_MS = 1_000;
+/** Imitates how long Playwright takes in the real CRM, from "Filling a field finished" in the server logs. */
+export const CRM_DELAY_MS = Number(process.env.EVAL_CRM_DELAY_MS ?? 0);
 const DEFAULT_PHONE_TYPE = 'Mobile';
 // The keys are labels. An empty option clears the field.
 const LIST_OPTIONS: Partial<Record<string, string[]>> = {
@@ -51,8 +54,27 @@ export interface FilledValue {
   value: string;
 }
 
+/** Times from the moment the user stopped speaking. Null if the agent didn't reply. */
+export interface Latency {
+  phrase: string;
+  /** The first agent audio from Gemini. */
+  t1Ms: number | null;
+  /** The first agent audio sent to the page, which the user starts to hear. */
+  t2Ms: number | null;
+  usedTools: boolean;
+  filledFields: boolean;
+}
+
+interface PhraseTimes {
+  phrase: string;
+  stoppedSpeakingAt: number | null;
+  firstAudioAt: number | null;
+  firstAudioSentAt: number | null;
+}
+
 export interface ConversationResult {
   toolCalls: ToolCall[];
+  latencies: Latency[];
   filledValues: FilledValue[];
   form: Record<string, string>;
   savedContacts: Record<string, string>[];
@@ -76,6 +98,7 @@ class FakeCrm {
   async openContacts() {}
 
   async openContactForm() {
+    await delay(CRM_DELAY_MS);
     this.isOpen = true;
     return this.getFields();
   }
@@ -85,6 +108,7 @@ class FakeCrm {
   }
 
   async fillField(_: string, fieldId: string, value: string) {
+    await delay(CRM_DELAY_MS);
     const label = LABELS[fieldId]!;
     const canFill = LIST_OPTIONS[label]?.includes(value) ?? true;
     if (canFill) {
@@ -143,6 +167,11 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   let runningTools = 0;
   let replyEndsAt = 0;
   let replyExpectedSince = 0;
+  const phraseTimes: PhraseTimes[] = [];
+  const recordAudio = (key: 'firstAudioAt' | 'firstAudioSentAt') => {
+    const times = phraseTimes.at(-1);
+    if (times && times.stoppedSpeakingAt !== null && times[key] === null) times[key] = Date.now();
+  };
   const toolsService = moduleRef.get(AgentToolsService);
   const runTool = toolsService.runTool.bind(toolsService);
   vi.spyOn(toolsService, 'runTool').mockImplementation(async (sessionId, name, args, announce) => {
@@ -162,6 +191,10 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
         heard += text;
         handlers.onUserTranscript(text);
       },
+      onAgentAudio: (pcm) => {
+        recordAudio('firstAudioAt');
+        handlers.onAgentAudio(pcm);
+      },
       onAgentTranscript: (text) => {
         replies[currentPhrase] = (replies[currentPhrase] ?? '') + text;
         handlers.onAgentTranscript(text);
@@ -173,6 +206,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
     }),
   );
   moduleRef.get(EventEmitter2).on(AgentAudioGeneratedEvent.eventName, ({ chunk }: AgentAudioGeneratedEvent) => {
+    recordAudio('firstAudioSentAt');
     replyEndsAt = Math.max(replyEndsAt, Date.now()) + chunk.pcm.byteLength / BYTES_PER_MS;
   });
 
@@ -180,9 +214,12 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
   let speech = Buffer.alloc(0);
   const microphone = setInterval(() => {
     const pcm = Buffer.alloc(CHUNK_MS * BYTES_PER_MS);
+    const isSpeaking = speech.length > 0;
     speech.copy(pcm);
     speech = speech.subarray(pcm.length);
     voiceService.receiveAudio(SESSION_ID, { pcm, sampleRate: SAMPLE_RATE });
+    const times = phraseTimes.at(-1);
+    if (isSpeaking && !speech.length && times) times.stoppedSpeakingAt = Date.now();
   }, CHUNK_MS);
 
   const waitForReply = async () => {
@@ -200,6 +237,7 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
     await waitForReply();
     for (const [index, nextSpeech] of speeches.entries()) {
       currentPhrase = phrases[index]!;
+      phraseTimes.push({ phrase: currentPhrase, stoppedSpeakingAt: null, firstAudioAt: null, firstAudioSentAt: null });
       heard += ' | ';
       speech = Buffer.from(nextSpeech);
       await waitForReply();
@@ -212,5 +250,16 @@ export async function runConversation(phrases: string[]): Promise<ConversationRe
     await moduleRef.close();
   }
   const { filledValues, form, savedContacts } = crm;
-  return { toolCalls, filledValues, form, savedContacts, replies, heard, error: conversationError };
+  const latencies = phraseTimes.map(({ phrase, stoppedSpeakingAt, firstAudioAt, firstAudioSentAt }) => {
+    const getMs = (at: number | null) => (at === null || stoppedSpeakingAt === null ? null : at - stoppedSpeakingAt);
+    const phraseCalls = toolCalls.filter((call) => call.phrase === phrase);
+    return {
+      phrase,
+      t1Ms: getMs(firstAudioAt),
+      t2Ms: getMs(firstAudioSentAt),
+      usedTools: phraseCalls.length > 0,
+      filledFields: phraseCalls.some(({ name }) => name === ToolName.FillFields),
+    };
+  });
+  return { toolCalls, latencies, filledValues, form, savedContacts, replies, heard, error: conversationError };
 }
