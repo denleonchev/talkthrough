@@ -44,6 +44,7 @@ const crmPage = `<body></body><script>
     const button = document.getElementById('btn-login');
     if (button) button.onclick = async () => {
       await fetch('/login', { method: 'POST' });
+      await fetch('/api/v1/App/user');
       localStorage.loggedIn = true;
       setTimeout(show, 300);
     };
@@ -321,6 +322,27 @@ describe('filling in the contact form', () => {
     );
   });
 
+  it('reads the date format when logging in and types dates in it', async () => {
+    respond = (request, response) => {
+      if (request.url === '/api/v1/App/user') {
+        const appUser = { settings: { dateFormat: 'MM/DD/YYYY' }, preferences: { dateFormat: '' } };
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(appUser));
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'text/html' }).end(request.url === '/form' ? contactPage : crmPage);
+    };
+    await crmService.open('a');
+    await crmService.logIn('a');
+    await page.goto(`${process.env.ESPO_URL}form`);
+    await openContactForm();
+
+    expect(await crmService.fillField('a', 'birthday', '1960-04-01')).toBe('1960-04-01');
+    expect(await page.locator('.cell[data-name="birthday"] input').inputValue()).toBe('04/01/1960');
+    expect(await crmService.readContactForm('a')).toContainEqual(
+      expect.objectContaining({ id: 'birthday', value: '1960-04-01' }),
+    );
+  });
+
   it('fills the right field when the form has changed since it was read', async () => {
     const fields = await openContactForm();
     await page.evaluate(() => {
@@ -366,7 +388,7 @@ const savePage = `<body><main></main></body><script>
     location.hash = '#Contact/view/1';
     setTimeout(() => {
       main.innerHTML = cell('name', saved.firstName + ' ' + saved.lastName) + cell('phoneNumber', saved.phone ? saved.phone + ' Mobile' : 'None') +
-        cell('birthday', saved.birthday === '14/05/1990' ? '14 May, 1990' : 'None');
+        cell('birthday', saved.birthday === '14/05/1990' ? (window.savedBirthday ?? '14 May, 1990') : 'None');
     }, 300);
   };
   main.innerHTML =
@@ -421,6 +443,19 @@ describe('saving the contact', () => {
 
   it('is unclear when the contact page shows another phone type', async () => {
     await page.evaluate("document.querySelector('select').innerHTML = '<option>Office</option>'");
+
+    expect(await crmService.saveContact('a', 2 * SHORT_TIMEOUT_MS)).toBe(SaveOutcome.Unclear);
+    expect(saveRequests).toBe(1);
+  });
+
+  it('is saved when the contact page shows the date in another order', async () => {
+    await page.evaluate("window.savedBirthday = 'May 14, 1990'");
+
+    expect(await crmService.saveContact('a')).toBe(SaveOutcome.Saved);
+  });
+
+  it('is unclear when the contact page shows another date', async () => {
+    await page.evaluate("window.savedBirthday = 'Jan 05, 1990'");
 
     expect(await crmService.saveContact('a', 2 * SHORT_TIMEOUT_MS)).toBe(SaveOutcome.Unclear);
     expect(saveRequests).toBe(1);

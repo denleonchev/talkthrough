@@ -2,7 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Locator, Page, Request, Response } from 'playwright';
 import { BrowserContextManager } from '../browser-context/browser-context.manager';
 import { showFrame } from './action-frame';
-import { getFieldStrategy, type SelectizeElement } from './field-strategies';
+import {
+  DEFAULT_DATE_FORMAT,
+  type FieldContext,
+  getFieldStrategy,
+  isSupportedDateFormat,
+  type SelectizeElement,
+} from './field-strategies';
 import { getFieldsToSave } from './fields-to-save';
 
 const DEFAULT_URL = 'https://demo.us.espocrm.com/';
@@ -19,6 +25,8 @@ const FRAME_AFTER_FILL_MS = 2_500;
 const CONTACT_FORM_HASH = '#Contact/create';
 const SAVED_CONTACT_HASH = '#Contact/view/';
 const CREATE_CONTACT_PATH = '/api/v1/Contact';
+const APP_USER_PATH = '/api/v1/App/user';
+const APP_USER_TIMEOUT_MS = 5_000;
 const ERROR_NOTIFICATION = '#notification.alert-danger';
 const CANCEL_DUPLICATE = '[id^="duplicate-modal-container"] button[data-name="cancel"]';
 const HTTP_CONFLICT = 409;
@@ -50,6 +58,12 @@ const PageAfterSave = {
 
 type PageAfterSave = (typeof PageAfterSave)[keyof typeof PageAfterSave];
 
+/** Part of EspoCRM's answer about the logged-in user. */
+interface AppUser {
+  settings?: { dateFormat?: string };
+  preferences?: { dateFormat?: string };
+}
+
 export interface FormField {
   /** The EspoCRM name of the cell and, in a group, of the control: `emailAddress`, `name.lastName`. */
   id: string;
@@ -63,6 +77,7 @@ export interface FormField {
 @Injectable()
 export class CrmService {
   private readonly logger = new Logger(CrmService.name);
+  private readonly dateFormats = new WeakMap<Page, string>();
 
   constructor(private readonly browserContextManager: BrowserContextManager) {}
 
@@ -77,8 +92,12 @@ export class CrmService {
 
   async logIn(sessionId: string) {
     await this.run(sessionId, 'Logging in to EspoCRM', async (page, timeLeft) => {
+      const isAppUser = (response: Response) =>
+        response.ok() && new URL(response.url()).pathname.endsWith(APP_USER_PATH);
+      const appUser = page.waitForResponse(isAppUser, { timeout: APP_USER_TIMEOUT_MS }).catch(() => null);
       await page.locator('#btn-login').click(timeLeft());
       await page.locator('li[data-name="Contact"] a').waitFor(timeLeft());
+      await this.rememberDateFormat(sessionId, page, await appUser);
     });
   }
 
@@ -111,9 +130,10 @@ export class CrmService {
       const strategy = getFieldStrategy(fieldId);
       const visibleElement = strategy.getVisibleElement(control);
       await visibleElement.scrollIntoViewIfNeeded(timeLeft());
-      await strategy.enter(control, value, timeLeft);
+      const context = this.getFieldContext(page);
+      await strategy.enter(control, value, timeLeft, context);
       await this.tryToShowFrame(visibleElement, FRAME_AFTER_FILL_MS);
-      return strategy.parseFormText(await control.inputValue(timeLeft()));
+      return strategy.parseFormText(await control.inputValue(timeLeft()), context);
     });
   }
 
@@ -232,7 +252,12 @@ export class CrmService {
     }));
     const result = await page.waitForFunction(
       ({ expectedValues, savedContactHash, newError, PageAfterSave }) => {
-        const getWords = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+        // The page can show a date as Jan 04, 1960 or 4 Jan, 1960, so the order of words and leading zeros don't matter.
+        const getWords = (text: string) =>
+          text
+            .split(/[\s,]+/)
+            .filter(Boolean)
+            .map((word) => word.replace(/^0+(?=\d)/, ''));
         const isShown = ({ cellName, value }: { cellName: string; value: string }) => {
           const savedFields = [...document.querySelectorAll<HTMLElement>(`.cell[data-name="${cellName}"] .field`)];
           const savedField = savedFields.find((field) => field.getClientRects().length > 0);
@@ -294,11 +319,28 @@ export class CrmService {
         };
       });
     }, REQUIRED_IN_GROUP);
+    const context = this.getFieldContext(page);
     return fields.map((field) => ({
       ...field,
       label: MISSING_LABELS[field.id] ?? field.label,
-      value: getFieldStrategy(field.id).parseFormText(field.value),
+      value: getFieldStrategy(field.id).parseFormText(field.value, context),
     }));
+  }
+
+  // EspoCRM sends its settings, including the date format, when the user logs in. Any demo user can change the format.
+  private async rememberDateFormat(sessionId: string, page: Page, appUser: Response | null) {
+    const { settings, preferences } = ((await appUser?.json().catch(() => null)) ?? {}) as AppUser;
+    const dateFormat = preferences?.dateFormat || settings?.dateFormat;
+    if (dateFormat && isSupportedDateFormat(dateFormat)) {
+      this.dateFormats.set(page, dateFormat);
+      this.logger.log({ sessionId, dateFormat }, 'EspoCRM date format read');
+      return;
+    }
+    this.logger.warn({ sessionId, dateFormat }, `Unknown EspoCRM date format, using ${DEFAULT_DATE_FORMAT}`);
+  }
+
+  private getFieldContext(page: Page): FieldContext {
+    return { dateFormat: this.dateFormats.get(page) ?? DEFAULT_DATE_FORMAT };
   }
 
   private async run<Result>(
