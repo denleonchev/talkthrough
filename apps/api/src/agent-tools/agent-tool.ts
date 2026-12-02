@@ -30,11 +30,19 @@ export const ToolStatus = {
   UnknownTool: 'unknown_tool',
 } as const;
 
+export interface AnnounceOptions {
+  /**
+   * False for an action that runs to the end anyway: after the user speaks, the agent answers them first
+   * and then still says the sentence. True by default: once the user has spoken, no more sentences are said.
+   */
+  canBeStopped?: boolean;
+}
+
 /**
  * Asks the agent to say one sentence and resolves when the next action can start.
  * Returns false if the user spoke or the connection closed.
  */
-export type Announce = (request: string) => Promise<boolean>;
+export type Announce = (request: string, options?: AnnounceOptions) => Promise<boolean>;
 
 export interface AgentTool {
   readonly definition: GeminiLiveTool & { name: ToolName };
