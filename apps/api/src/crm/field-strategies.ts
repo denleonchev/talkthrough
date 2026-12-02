@@ -1,6 +1,9 @@
 import type { Locator } from 'playwright';
 
-const FORM_DATE = /^(\d{2})\/(\d{2})\/(\d{4})$/;
+export const DEFAULT_DATE_FORMAT = 'DD/MM/YYYY';
+const DATE_PARTS = /YYYY|MM|DD/g;
+const SUPPORTED_DATE_FORMAT = /^(?:YYYY|MM|DD|[^A-Za-z])+$/;
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\/]/g;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -8,14 +11,19 @@ const PAUSE_ON_OPEN_LIST_MS = 600;
 
 type TimeLeft = () => { timeout: number };
 
+export interface FieldContext {
+  /** EspoCRM's date format, such as MM/DD/YYYY. */
+  dateFormat: string;
+}
+
 export type SelectizeElement = HTMLSelectElement & { selectize: { options: Record<string, unknown> } };
 
 export interface FieldStrategy {
   /** Returns the element that the user sees, for scrolling and frames. */
   getVisibleElement(control: Locator): Locator;
-  enter(control: Locator, value: string, timeLeft: TimeLeft): Promise<void>;
+  enter(control: Locator, value: string, timeLeft: TimeLeft, context: FieldContext): Promise<void>;
   /** Turns the text in the form into the value that the rest of our code uses. */
-  parseFormText(text: string): string;
+  parseFormText(text: string, context: FieldContext): string;
   /** Returns the value as the saved contact's page shows it. */
   formatForSavedPage(value: string): string;
 }
@@ -39,26 +47,45 @@ export class TextInputStrategy implements FieldStrategy {
   }
 }
 
-/** Values are YYYY-MM-DD. EspoCRM shows 14/05/1990 in the form and 14 May, 1990 on the saved contact's page. */
+export function isSupportedDateFormat(format: string): boolean {
+  return SUPPORTED_DATE_FORMAT.test(format) && ['YYYY', 'MM', 'DD'].every((part) => format.split(part).length === 2);
+}
+
+/** Values are YYYY-MM-DD. The form uses EspoCRM's date format, and the saved contact's page can show 14 May, 1990 or May 14, 1990. */
 export class DateInputStrategy implements FieldStrategy {
   getVisibleElement(control: Locator): Locator {
     return control;
   }
 
   // EspoCRM clears a pasted date, so it is typed.
-  async enter(control: Locator, value: string, timeLeft: TimeLeft) {
+  async enter(control: Locator, value: string, timeLeft: TimeLeft, { dateFormat }: FieldContext) {
     await control.press('ControlOrMeta+a', timeLeft());
     await control.press('Backspace', timeLeft());
-    await control.pressSequentially(value.replace(ISO_DATE, '$3/$2/$1'), timeLeft());
+    await control.pressSequentially(this.toFormDate(value, dateFormat), timeLeft());
     await control.press('Tab', timeLeft());
   }
 
-  parseFormText(text: string): string {
-    return text.replace(FORM_DATE, '$3-$2-$1');
+  parseFormText(text: string, { dateFormat }: FieldContext): string {
+    const parts = dateFormat.match(DATE_PARTS) ?? [];
+    const pattern = dateFormat
+      .replace(REGEXP_SPECIAL, '\\$&')
+      .replace(DATE_PARTS, (part) => (part === 'YYYY' ? '(\\d{4})' : '(\\d{2})'));
+    const match = new RegExp(`^${pattern}$`).exec(text);
+    if (!match) return text;
+    const date = Object.fromEntries(parts.map((part, index) => [part, match[index + 1]]));
+    return `${date.YYYY}-${date.MM}-${date.DD}`;
   }
 
   formatForSavedPage(value: string): string {
     return value.replace(ISO_DATE, (_, year, month, day) => `${day} ${MONTHS[Number(month) - 1]}, ${year}`);
+  }
+
+  private toFormDate(value: string, dateFormat: string): string {
+    const match = ISO_DATE.exec(value);
+    if (!match) return value;
+    const [, YYYY, MM, DD] = match;
+    const date: Record<string, string> = { YYYY: YYYY!, MM: MM!, DD: DD! };
+    return dateFormat.replace(DATE_PARTS, (part) => date[part]!);
   }
 }
 
