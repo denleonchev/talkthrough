@@ -37,6 +37,7 @@ it('announces each step before it and describes the fields of the form', async (
   const result = await run();
 
   expect(steps).toEqual(['say contacts', 'open contacts', 'say create', 'open form']);
+  expect(announce.mock.calls.map(([, options]) => options)).toEqual([{ canBeStopped: false }, { canBeStopped: false }]);
   expect(result).toMatchObject({ status: 'opened', fields: fields.map(({ label, isRequired }) => ({ label, isRequired })) });
   expect(result.nextStep).toContain('Required: Last Name. Examples of optional fields: Email, Phone.');
 });

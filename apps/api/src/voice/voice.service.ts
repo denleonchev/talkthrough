@@ -36,6 +36,8 @@ const NOT_REQUESTED = {
   nextStep:
     'Nothing was done. The user has not asked for anything yet. Do not call any tools, do not say that anything was done, and wait for the user to speak.',
 };
+const NOT_STOPPED =
+  'The user spoke while it was running, but it could not be stopped. First, say in one sentence what was done. If you said that you would stop, say that you could not. If they asked to stop, do only what they had asked for before that, then wait until they say to continue.';
 const NEW_CONVERSATION_REQUEST =
   'The connection was lost, and you cannot remember the earlier conversation. Tell the user this in one sentence and ask how to continue.';
 const SAVE_MESSAGES: Record<SaveOutcome, string> = {
@@ -171,12 +173,13 @@ export class VoiceService {
       this.eventEmitter.emit(AgentInterruptedEvent.eventName, new AgentInterruptedEvent(sessionId));
     };
 
-    const sendResultWhenFree = async (name: string, result: GeminiLiveToolResult) => {
+    const sendResultWhenFree = async (name: string, result: GeminiLiveToolResult, hasUserSpoken: boolean) => {
       await speech.waitUntilFree();
       if (!this.isCurrent(sessionId, connection)) return;
       isReplyDropped = false;
+      const notStopped = hasUserSpoken ? ` ${NOT_STOPPED}` : '';
       connection.gemini?.sendText(
-        `This message is not from the user. ${name} has finished and returned ${JSON.stringify(result)}. If it has a nextStep, do what it says. Otherwise, tell the user the result.`,
+        `This message is not from the user. ${name} has finished and returned ${JSON.stringify(result)}.${notStopped} If it has a nextStep, do what it says. Otherwise, tell the user the result.`,
       );
     };
 
@@ -187,10 +190,15 @@ export class VoiceService {
       let isSentenceMissed = false;
       let userSpeechCount = 0;
 
-      const announce: Announce = async (request) => {
+      const announce: Announce = async (request, { canBeStopped = true } = {}) => {
         if (!hasAnnounced) userSpeechCount = speech.userSpeechCount;
         isInterrupted ||= !isNeeded() || speech.userSpeechCount !== userSpeechCount;
-        if (isInterrupted || isSentenceMissed) return !isInterrupted;
+        const canStillSay = !canBeStopped && hasAnnounced && this.isCurrent(sessionId, connection);
+        if (isSentenceMissed || (isInterrupted && !canStillSay)) return !isInterrupted;
+        if (isInterrupted) {
+          await speech.waitUntilFree();
+          if (!this.isCurrent(sessionId, connection)) return false;
+        }
 
         speech.expectSentence();
         if (hasAnnounced) {
@@ -201,7 +209,7 @@ export class VoiceService {
           connection.gemini?.sendToolResult(call, { status: ToolStatus.SayFirst, nextStep });
         }
         const outcome = await speech.waitForSentence();
-        isInterrupted = outcome === SentenceOutcome.Interrupted;
+        isInterrupted ||= outcome === SentenceOutcome.Interrupted;
         isSentenceMissed = outcome === SentenceOutcome.NotStarted || outcome === SentenceOutcome.TooLong;
         if (isSentenceMissed) {
           this.logger.warn({ sessionId, tool: call.name, outcome }, 'The sentence before an action was not played');
@@ -212,7 +220,11 @@ export class VoiceService {
         return !isInterrupted;
       };
 
-      return { announce, hasAnnounced: () => hasAnnounced };
+      return {
+        announce,
+        hasAnnounced: () => hasAnnounced,
+        hasUserSpoken: () => hasAnnounced && speech.userSpeechCount !== userSpeechCount,
+      };
     };
 
     const runTool = async (call: GeminiLiveToolCall, isRequested: boolean) => {
@@ -220,7 +232,7 @@ export class VoiceService {
       if (!isNeeded()) return;
       this.sessionsService.recordActivity(sessionId);
       const startedAt = Date.now();
-      const { announce, hasAnnounced } = createAnnouncer(call, isNeeded);
+      const { announce, hasAnnounced, hasUserSpoken } = createAnnouncer(call, isNeeded);
       const result = isRequested
         ? await this.agentToolsService.runTool(sessionId, call.name, call.args, announce)
         : NOT_REQUESTED;
@@ -230,7 +242,9 @@ export class VoiceService {
       if (hasAnnounced()) {
         // Not awaited: the agent's answer may need the next tool. The result of a started save comes in its own message,
         // which could arrive before this one.
-        if (result.status !== ToolStatus.Started) void sendResultWhenFree(call.name, result);
+        if (result.status === ToolStatus.Started) return;
+        const hasRun = result.status !== ToolStatus.Interrupted;
+        void sendResultWhenFree(call.name, result, hasRun && hasUserSpoken());
         return;
       }
       if (isNeeded()) connection.gemini?.sendToolResult(call, result);
